@@ -31,9 +31,8 @@
  * 7px toward app and Trash icons to match the symbol's transparent margin. The
  * divider after Show Apps is adjusted to center its line between the drawn
  * icons. The running indicator sits 4px from the tile toward the screen edge.
- * At the reference size, each window has a 5px slot. A minimized window
- * uses a 2.5px-thick line along the dock in that slot. A 15px bar replaces
- * the marks when there are too many to show individually.
+ * At the reference size, an inactive app has a 5px dot. The active app
+ * has a 4px-thick, 15px-long bar.
  * The drag image reuses T, R and G.
  *
  * The normal palettes are translucent so the rounded blur in src/blur.ts
@@ -150,17 +149,18 @@
 }
 
 /*
- * Show a softer gradient for running apps and a stronger one for hover, focus
+ * Show a softer gradient for the active app and a stronger one for hover, focus
  * and press. The interaction rules come last so they win at equal specificity.
  * Set the full gradient in each rule because St stores its start as the
  * background color.
  */
-#dash.basedock .dash-item-container .overview-tile.basedock-running .overview-icon {
+#dash.basedock .dash-item-container .overview-tile.basedock-window-active .overview-icon {
     background-gradient-direction: vertical;
     background-gradient-start: rgba(255, 255, 255, 0.29);
     background-gradient-end: rgba(255, 255, 255, 0.19);
 }
 
+#dash.basedock .dash-item-container .overview-tile.basedock-preview-open .overview-icon,
 #dash.basedock .dash-item-container .overview-tile:hover .overview-icon,
 #dash.basedock .dash-item-container .overview-tile:focus .overview-icon,
 #dash.basedock .dash-item-container .overview-tile:active .overview-icon,
@@ -212,18 +212,45 @@
     box-shadow: none;
 }
 
-#dash.basedock .dash-item-container .basedock-window-dot,
-#dash.basedock .dash-item-container .app-grid-running-dot.basedock-window-indicator-overflow {
+#dash.basedock .dash-item-container .basedock-window-mark {
+    background-color: #a6a6a6;
     box-shadow: 0 0 2px rgba(0, 0, 0, 0.35);    /* visible on the light dock too */
 }
 
-#dash.basedock .dash-item-container .basedock-window-dot {
-    background-color: #a6a6a6;
+#dash.basedock .dash-item-container .basedock-window-mark.basedock-window-mark-active {
+    background-color: #ffffff;
 }
 
-#dash.basedock .dash-item-container .basedock-window-dot.basedock-window-dot-focused,
-#dash.basedock .dash-item-container .app-grid-running-dot.basedock-window-indicator-overflow {
-    background-color: #ffffff;
+.basedock-window-previews {
+    padding: 5px;
+    background-color: #252528;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 12px;
+    color: #ffffff;
+    box-shadow: 0 1px 5px rgba(0, 0, 0, 0.38);
+}
+
+.basedock-window-preview-list {
+    spacing: 4px;
+}
+
+.basedock-window-preview {
+    padding: 6px;
+    border-radius: 8px;
+}
+
+.basedock-window-preview:hover,
+.basedock-window-preview:focus {
+    background-color: rgba(255, 255, 255, 0.18);
+}
+
+.basedock-window-preview-content {
+    spacing: 6px;
+}
+
+.basedock-window-thumbnail {
+    background-color: rgba(0, 0, 0, 0.24);
+    border-radius: 5px;
 }
 
 /*

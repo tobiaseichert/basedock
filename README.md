@@ -39,15 +39,15 @@ with the same command.
 | Open the app grid | Click **Show Apps**. Click it again from the app grid to return to the desktop. With Show Apps focused, the **Menu** key opens the dock settings. |
 | Open or empty Trash | Click **Trash** to open it in the default file manager. Its context menu offers **Empty Trash**, which asks Files to confirm the operation. If the request to Files fails, the dock opens Trash in the default file manager. |
 
-Dividers separate Show Apps, favorites, other running apps and Trash. Running
-apps have a highlighted tile and one mark per window. The focused window has
-a white dot, other visible windows have gray dots, and minimized windows have
-gray lines. A bar takes over when there are too many marks to show individually
-at that size. It stays a bar as you shrink the dock. Click an app
-icon to focus the app. Once it has focus, click its icon again to cycle through
-its visible windows in indicator order. To restore a specific minimized window,
-right-click the icon and choose the window under **Open Windows**. When
-possible, windows minimize toward their app's tile and restore from it.
+Dividers separate Show Apps, favorites, other running apps and Trash. The
+active app has a highlighted tile and a short white bar whenever one of its
+windows is focused. An inactive app with open windows has a gray dot. Hover
+over an app icon to see its open windows, including minimized ones. Previews
+appear above a bottom dock or beside a side dock, centered on the icon where
+space allows. Click a preview to focus or restore that window.
+Click the app icon to launch or focus the app. You can also choose a specific
+window from **Open Windows** in the icon's context menu. When possible, windows
+minimize toward their app's tile and restore from it.
 
 If the dock gets crowded, icons shrink to keep it clear of the screen corners
 and top bar. The apps can scroll at the minimum icon size, with Show Apps and
@@ -182,13 +182,14 @@ starting points for common extension tasks.
 | Blur moving content with Clutter clones and a rounded shader mask | [`blur.ts`](src/blur.ts) |
 | Scale spacing and radii, and cross-fade an St palette change | [`geometry.ts`](src/geometry.ts), [`dockStyle.ts`](src/dockStyle.ts), [`stylesheet.css`](stylesheet.css) |
 | Keep window indicators aligned as focus changes | [`windowIndicator.ts`](src/windowIndicator.ts) |
+| Preview live windows at an app icon | [`windowPreviews.ts`](src/windowPreviews.ts) |
 | Package a GSettings schema and a symbolic icon | [`schemas/`](schemas/), [`icons/`](icons/), [`pack.sh`](scripts/pack.sh) |
 
 ### Layout
 
 | Path | Role |
 | --- | --- |
-| [`src/`](src/) | Extension modules. `extension.ts` owns startup and teardown, `dock.ts` handles placement and visibility, and `dash.ts` handles items, sizing and drag-and-drop. |
+| [`src/`](src/) | Extension modules. `extension.ts` owns startup and teardown, `dock.ts` handles placement and visibility, and `dash.ts` handles items, sizing and drag-and-drop. `windowIndicator.ts` and `windowPreviews.ts` show app window state and thumbnails. |
 | [`stylesheet.css`](stylesheet.css) | St overrides and geometry rules shared with `src/geometry.ts` and `src/dash.ts`. |
 | [`metadata.json`](metadata.json), [`schemas/`](schemas/), [`po/`](po/), [`icons/`](icons/) | Extension identity, settings, translations and the Show Apps symbol. |
 | [`scripts/`](scripts/), [`lint/`](lint/) | Build, packaging, development environment and lint configuration. |

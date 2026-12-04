@@ -529,30 +529,11 @@ async function testOneStepRight() {
     await settle();
 }
 
-const runningMarked = () => ourDash()._box.get_children()
-    .filter(c => c.child?.has_style_class_name?.('basedock-running'))
-    .map(c => c.child._delegate.app.get_id());
-
 /** Wait up to `ms` for `condition()`, checking every `step` ms. */
 async function waitFor(condition, ms, step = 100) {
     for (let t = 0; t < ms && !condition(); t += step)
         await wait(step);
     return condition();
-}
-
-/**
- * Check that the test window's running app has the basedock-running class.
- * Pinned apps without running windows keep their ordinary tiles.
- */
-function testRunningMarks(window) {
-    const windowApp = Shell.WindowTracker.get_default().get_window_app(window);
-    const marked = runningMarked();
-    check('running apps: the running test window app is marked',
-        marked.includes(windowApp?.get_id()), `marked=${marked}`);
-    check('running apps: pinned apps that are not running are not marked',
-        appItems().every(i => i.child._delegate.app.state !== Shell.AppState.STOPPED ||
-            !i.child.has_style_class_name('basedock-running')),
-        `marked=${marked}`);
 }
 
 async function showOverview() {
@@ -723,37 +704,6 @@ function checkIconSpacing() {
         `gaps=${gaps} inset=${inset}`);
 }
 
-/** Running apps' tiles: a quieter highlight than hover's (stylesheet.css). */
-function checkRunningTile() {
-    const appIcon = appItems().map(i => i.child)
-        .find(c => c.has_style_class_name('basedock-running') && !c.hover);
-    const [, start, end] = appIcon?.icon.get_theme_node().get_background_gradient() ?? [];
-    check('running tile: white at about 24%',
-        start?.alpha === Math.round(0.29 * 255) && end?.alpha === Math.round(0.19 * 255),
-        `start=${start?.alpha} end=${end?.alpha}`);
-}
-
-function windowDots(indicator) {
-    return indicator?.get_children().map(slot => slot.get_first_child()) ?? [];
-}
-
-/** The running indicator reserves a 4px gap between its slots and the tile. */
-function checkRunningDot() {
-    const appIcon = appItems().map(i => i.child).find(c => c._dot.visible);
-    if (!appIcon) {
-        report('FAIL running dot: no running app in the dock');
-        return;
-    }
-    const [, tileY] = appIcon.icon.get_transformed_position();
-    const [, dotY] = appIcon._dot.get_transformed_position();
-    const gap = Math.round(dotY - tileY - appIcon.icon.height);
-    const color = windowDots(appIcon._dot)[0]?.get_theme_node().get_background_color();
-    const expected = appIcon.app.get_windows().includes(global.display.focus_window) ? 255 : 166;
-    check('running dot: neutral color and 4px below the tile',
-        gap === 4 && color?.red === expected && color.green === expected && color.blue === expected,
-        `gap=${gap} color=${color?.to_string()}`);
-}
-
 function callTestApp(iface, method, parameters) {
     return new Promise((resolve, reject) => {
         Gio.DBus.session.call('org.basedock.TestWindow', '/org/basedock/TestWindow',
@@ -777,115 +727,150 @@ async function openTestAppWindow(title) {
         .find(window => window.get_title() === title), 5000);
 }
 
-async function testWindowIndicator(window) {
-    const tracker = Shell.WindowTracker.get_default();
-    const dot = () => appItems().find(item => item.child?.app === tracker.get_window_app(window))?.child._dot;
-    const secondWindow = () => global.display.list_all_windows()
-        .find(w => w.get_title() === 'basedock second test window');
-    const isDot = () => dot()?.visible && windowDots(dot()).length === 1;
-    check('window indicator: a single window has a dot', isDot());
+const previewPopup = () => Main.uiGroup.get_children()
+    .find(actor => actor.name === 'basedock-window-previews' && actor.visible);
+const previewCards = () => previewPopup()?.child.get_first_child().get_children() ?? [];
 
-    const second = await openTestAppWindow('basedock second test window');
-    try {
-        const grouped = second && await waitFor(() =>
-            tracker.get_window_app(window) === tracker.get_window_app(second), 5000);
-        check('window indicator: both windows belong to the same app', grouped);
-        if (!grouped)
-            return;
-        check('window indicator: opening a second window adds a dot',
-            await waitFor(() => windowDots(dot()).length === 2, 5000));
-        const centers = dots => dots.map(actor => {
-            const {origin, size} = actor.get_transformed_extents();
-            return [origin.x + size.width / 2, origin.y + size.height / 2];
-        });
-        for (const side of ['bottom', 'left', 'right']) {
-            settings().set_string('position', side);
-            second.minimize();
-            await settle();
-            window.activate(global.get_current_time());
-            await settle();
-
-            const dots = windowDots(dot());
-            const start = centers(dots);
-            const axis = side === 'bottom' ? 0 : 1;
-            const across = 1 - axis;
-            const colors = dots.map(actor => actor.get_theme_node().get_background_color().red);
-            const [alongScale, acrossScale] = side === 'bottom' ? ['scale_x', 'scale_y'] : ['scale_y', 'scale_x'];
-            check(`${side}: the focused window has a white dot and the minimized window a gray line`,
-                dots.length === 2 && second.minimized && colors[0] === 255 && colors[1] === 166 &&
-                dots[0].scale_x === 1 && dots[0].scale_y === 1 &&
-                dots[1][alongScale] === 1 && dots[1][acrossScale] === 0.5 &&
-                start[1][axis] > start[0][axis] && Math.abs(start[1][across] - start[0][across]) <= 0.5,
-                `dots=${start} colors=${colors} across scales=${dots.map(actor => actor[acrossScale])}`);
-
-            second.unminimize();
-            second.activate(global.get_current_time());
-            await settle();
-            const updated = windowDots(dot());
-            const end = centers(updated);
-            const updatedColors = updated.map(actor => actor.get_theme_node().get_background_color().red);
-            check(`${side}: restoring and focusing a window changes the marks without moving them`,
-                global.display.focus_window === second && updated.length === 2 &&
-                updated.every(actor => actor.scale_x === 1 && actor.scale_y === 1 &&
-                    actor.width === actor.height && actor.width === updated[0].width) &&
-                updatedColors[0] === colors[1] && updatedColors[1] === 255 &&
-                end.every((center, i) => center.every((value, j) => Math.abs(value - start[i][j]) <= 0.01)),
-                `before=${start} after=${end} colors=${updatedColors}`);
-        }
-    } finally {
-        settings().set_string('position', 'bottom');
-        second?.delete(global.get_current_time());
-        await waitFor(() => !secondWindow(), 5000);
-        await settle();
-    }
-    check('window indicator: closing the second window restores the dot', isDot());
+async function hover(actor) {
+    const {origin, size} = actor.get_transformed_extents();
+    const pointer = await sharedPointer();
+    await pointer.moveTo(Math.round(origin.x + size.width / 2), Math.round(origin.y + size.height / 2));
 }
 
-async function testWindowIndicatorOverflow(window) {
+function checkWindowMark(side, icon, active) {
+    const mark = icon?._dot.get_first_child();
+    const vertical = side !== 'bottom';
+    const short = mark?.[vertical ? 'width' : 'height'];
+    const long = mark?.[vertical ? 'height' : 'width'];
+    const color = mark?.get_theme_node().get_background_color();
+    const {origin: tile, size: tileSize} = icon.icon.get_transformed_extents();
+    const {origin: dot, size: dotSize} = mark.get_transformed_extents();
+    let gap = dot.y - tile.y - tileSize.height;
+    if (vertical)
+        gap = side === 'left' ? tile.x - dot.x - dotSize.width : dot.x - tile.x - tileSize.width;
+    const center = vertical ? dot.y + dotSize.height / 2 - tile.y - tileSize.height / 2
+        : dot.x + dotSize.width / 2 - tile.x - tileSize.width / 2;
+    const shade = active ? 255 : 166;
+    const {dotSize: diameter} = geometryAt(ourDash().iconSize);
+    const thickness = active ? Math.max(2, diameter - 1) : diameter;
+    const shape = active ? 'short white bar' : 'gray dot';
+    check(`${side}: ${shape}`,
+        mark?.mapped && long === diameter * (active ? 3 : 1) && short === thickness && color?.red === shade &&
+        color.green === shade && color.blue === shade &&
+        icon.has_style_class_name('basedock-window-active') === active &&
+        Math.abs(gap - geometryAt(ourDash().iconSize).dotGap) <= 1 && Math.abs(center) <= 1,
+        `mark=${mark?.width}x${mark?.height} color=${color?.to_string()} gap=${gap} center=${center}`);
+}
+
+async function testWindowPreviews(window) {
     const tracker = Shell.WindowTracker.get_default();
-    const app = tracker.get_window_app(window);
-    const indicator = () => appItems().find(item => item.child?.app === app)?.child._dot;
-    const windows = [];
+    const icon = () => appItems().find(item => item.child?.app === tracker.get_window_app(window))?.child;
+    const windowlessItem = () => appItems().find(item => item.child.app.get_windows().length === 0);
+    const moveAway = async () => {
+        const {width, height} = global.stage;
+        await (await sharedPointer()).moveTo(Math.round(width / 2), Math.round(height / 2));
+    };
+
+    let second;
     try {
-        for (const title of ['basedock second test window', 'basedock third test window',
-            'basedock test window 4', 'basedock test window 5', 'basedock test window 6',
-            'basedock test window 7']) {
-            const opened = await openTestAppWindow(title);
-            if (!opened)
-                throw new Error(`could not open ${title}`);
-            windows.push(opened);
-        }
         for (const side of ['bottom', 'left', 'right']) {
             settings().set_string('position', side);
-            await waitFor(() => ourDash()?._side === side && windowDots(indicator()).length === 7, 5000, 20);
-            const dash = ourDash();
-            const start = dash.iconSize;
-            dash.beginResize(0, 0);
-            try {
-                const samples = [];
-                for (const size of [27, 26, 23, 16]) {
-                    dash.previewResize(size - start);
-                    const resized = await waitFor(() => dash.iconSize === size, 1000, 20);
-                    const host = indicator();
-                    if (!resized || !host?.visible) {
-                        samples.push('missing');
-                        continue;
-                    }
-                    samples.push(host.has_style_class_name('basedock-window-indicator-overflow')
-                        ? 'bar' : windowDots(host).length);
-                }
-                check(`${side}: shrinking keeps the overflow bar once it appears`,
-                    samples[0] === 7 && samples.slice(1).every(sample => sample === 'bar'),
-                    `indicator at sizes 27, 26, 23 and 16: ${samples.join(', ')}`);
-            } finally {
-                dash.commitResize(0);
-            }
+            await settle();
+            await moveAway();
+            window.minimize();
+            await settle();
+            checkWindowMark(side, icon(), false);
+
+            await dragActorBy(icon(), 0, 0);
+            check(`${side}: clicking a minimized app restores its window`,
+                !window.minimized && global.display.focus_window === window);
+            checkWindowMark(side, icon(), true);
+
+            await moveAway();
+            await hover(icon().icon);
+            check(`${side}: hovering a single-window app opens one thumbnail`,
+                await waitFor(() => previewCards().length === 1, 2000, 50));
+            const otherItem = windowlessItem();
+            await hover(otherItem.child.icon);
+            check(`${side}: moving to a windowless app closes the preview and shows its tooltip`,
+                !previewPopup() && await waitFor(() => otherItem.label?.visible, 2000, 50));
+
+            await hover(icon().icon);
+            check(`${side}: returning to the app opens its preview again`,
+                await waitFor(() => previewCards().length === 1, 2000, 50));
+            await moveAway();
+            check(`${side}: moving away dismisses the preview`,
+                await waitFor(() => !previewPopup(), 1000, 50));
+
+            const opened = await openTestAppWindow('basedock second test window');
+            second = opened;
+            const grouped = opened && await waitFor(() =>
+                tracker.get_window_app(window) === tracker.get_window_app(opened), 5000);
+            check(`${side}: the test windows belong to the same app`, grouped);
+            if (!grouped)
+                return;
+            await waitFor(() => {
+                const actor = global.get_window_actors().find(candidate => candidate.meta_window === opened);
+                return actor?.get_texture()?.get_texture();
+            }, 2000, 50);
+            second.minimize();
+            await dragActorBy(icon(), 0, 0);
+            checkWindowMark(side, icon(), true);
+
+            await moveAway();
+            await hover(icon().icon);
+            const ready = await waitFor(() => previewCards().length === 2, 2000, 50);
+            const cards = previewCards();
+            check(`${side}: the preview includes the minimized window and suppresses the tooltip`,
+                ready && cards[1].label_actor.text === second.get_title() &&
+                cards.every(card => card.child.get_first_child().child.layout_manager instanceof Shell.WindowPreviewLayout) &&
+                !icon().get_parent().label.visible);
+            if (!ready)
+                return;
+
+            const {origin, size} = previewPopup().get_transformed_extents();
+            const tile = icon().icon.get_transformed_extents();
+            const dock = backgroundBox();
+            let beside = origin.y + size.height < dock.y;
+            if (side !== 'bottom')
+                beside = side === 'left' ? origin.x > dock.x + dock.width : origin.x + size.width < dock.x;
+            const offset = side === 'bottom' ? origin.x + size.width / 2 - tile.origin.x - tile.size.width / 2
+                : origin.y + size.height / 2 - tile.origin.y - tile.size.height / 2;
+            const fits = cards.every(card => {
+                const {origin: cardOrigin, size: cardSize} = card.get_transformed_extents();
+                return cardOrigin.x >= origin.x && cardOrigin.y >= origin.y &&
+                    cardOrigin.x + cardSize.width <= origin.x + size.width &&
+                    cardOrigin.y + cardSize.height <= origin.y + size.height;
+            });
+            check(`${side}: both thumbnails fit in the preview centered on the icon`,
+                fits && beside && Math.abs(offset) <= 1,
+                `preview=${size.width}x${size.height} fits=${fits} beside=${beside} offset=${offset}`);
+
+            const highlight = () => icon().icon.get_theme_node().get_background_gradient()[1]?.alpha;
+            const onTile = highlight();
+            await hover(cards[1]);
+            check(`${side}: the tile keeps its highlight as the pointer enters the preview`,
+                !icon().hover && previewPopup()?.hover && highlight() === onTile);
+
+            await dragActorBy(cards[1], 0, 0);
+            check(`${side}: clicking the thumbnail restores the selected window and closes the preview`,
+                !previewPopup() && !second.minimized && global.display.focus_window === second);
+
+            await dragActorBy(icon(), 0, 0);
+            await dragActorBy(icon(), 0, 0);
+            check(`${side}: repeated clicks keep the active window focused`,
+                global.display.focus_window === second, global.display.focus_window?.get_title());
+
+            second.delete(global.get_current_time());
+            await waitFor(() => !global.display.list_all_windows().includes(opened), 5000);
+            second = null;
+            await settle();
+            checkWindowMark(side, icon(), true);
         }
     } finally {
+        second?.delete(global.get_current_time());
         settings().set_string('position', 'bottom');
-        for (const opened of windows)
-            opened.delete(global.get_current_time());
-        await waitFor(() => app.get_windows().length === 1, 5000);
+        await moveAway();
         await settle();
     }
 }
@@ -893,124 +878,35 @@ async function testWindowIndicatorOverflow(window) {
 async function testTransientWindowIndicator(window) {
     const tracker = Shell.WindowTracker.get_default();
     const icon = () => appItems().find(item => item.child?.app === tracker.get_window_app(window))?.child;
-    const dots = () => windowDots(icon()?._dot);
     const toggleTransient = () => callTestApp('org.gtk.Actions', 'Activate',
         new GLib.Variant('(sava{sv})', ['toggle-transient', [], {}]));
     const second = await openTestAppWindow('basedock second test window');
     let third;
     try {
         third = await openTestAppWindow('basedock third test window');
-        const ready = second && third && await waitFor(() => dots().length === 3, 5000);
-        check('transient indicator: three eligible windows start with three dots', ready);
+        await hover(icon().icon);
+        const ready = second && third && await waitFor(() => previewCards().length === 3, 2000, 50);
+        check('transient window: the preview starts with three eligible windows', ready);
         if (!ready)
             return;
 
         await toggleTransient();
-        check('transient indicator: an existing window drops its dot when it skips the taskbar',
-            await waitFor(() => third.skip_taskbar && dots().length === 2, 5000),
-            `skip=${third.skip_taskbar} dots=${dots().length}`);
-        // Reach the dialog through its parent with a real user timestamp.
-        for (let i = 0; i < 2 && global.display.focus_window !== third; i++)
-            await dragActorBy(icon(), 0, 0);
-        const colors = dots().map(dot => dot.get_theme_node().get_background_color().red);
-        check('transient indicator: the parent dot is white while its dialog has focus',
-            global.display.focus_window === third && colors[0] === 255 && colors[1] === 166,
-            `focus=${global.display.focus_window?.get_title()} colors=${colors}`);
-
-        await dragActorBy(icon(), 0, 0);
-        check('transient indicator: a click cycles from the parent to the next window',
-            global.display.focus_window === second,
-            `focus=${global.display.focus_window?.get_title()}`);
+        check('transient window: the open preview drops a window that skips the taskbar',
+            await waitFor(() => third.skip_taskbar && previewCards().length === 2, 5000));
+        third.activate(global.get_current_time());
+        await settle();
+        check('transient window: the dialog receives focus', global.display.focus_window === third);
+        checkWindowMark('bottom', icon(), true);
 
         await toggleTransient();
-        check('transient indicator: the dot returns when the window rejoins the taskbar',
-            await waitFor(() => !third.skip_taskbar && dots().length === 3, 5000),
-            `skip=${third.skip_taskbar} dots=${dots().length}`);
+        check('transient window: the thumbnail returns when the window rejoins the taskbar',
+            await waitFor(() => !third.skip_taskbar && previewCards().length === 3, 5000));
     } finally {
         second?.delete(global.get_current_time());
         third?.delete(global.get_current_time());
         await waitFor(() => !global.display.list_all_windows().some(w => w === second || w === third), 5000);
         await settle();
     }
-}
-
-/** Use real dock clicks to cycle windows and leave minimized ones parked. */
-async function testWindowCycle(window) {
-    const tracker = Shell.WindowTracker.get_default();
-    const icon = () => appItems().find(item => item.child?.app === tracker.get_window_app(window))?.child;
-    const second = await openTestAppWindow('basedock second test window');
-    let third;
-    try {
-        third = await openTestAppWindow('basedock third test window');
-        const grouped = second && third && await waitFor(() =>
-            [second, third].every(w => tracker.get_window_app(w) === tracker.get_window_app(window)), 5000);
-        check('window cycle: the test app owns three windows', grouped);
-        if (!grouped)
-            return;
-
-        const order = [window, second, third];
-        const next = focused => order[(order.indexOf(focused) + 1) % order.length];
-        for (const side of ['bottom', 'left', 'right']) {
-            settings().set_string('position', side);
-            for (const appWindow of order)
-                appWindow.unminimize();
-            await settle();
-            window.activate(global.get_current_time());
-            await settle();
-            if (global.display.focus_window !== window)
-                await dragActorBy(icon(), 0, 0);
-            const initial = global.display.focus_window;
-            const focused = [];
-            for (let i = 0; i < 3; i++) {
-                await dragActorBy(icon(), 0, 0);
-                focused.push(global.display.focus_window);
-            }
-            check(`${side}: clicks advance in indicator order and wrap to the start`,
-                order.includes(initial) && focused[0] === next(initial) && focused[1] === next(focused[0]) &&
-                focused[2] === initial && !second.minimized && !icon()._menu?.isOpen,
-                `initial=${initial?.get_title()} focus order=${focused.map(w => w?.get_title()).join(', ')}`);
-
-            await dragActorBy(icon(), 0, 0);
-            const minimized = global.display.focus_window;
-            minimized?.minimize();
-            await settle();
-            const before = global.display.focus_window;
-            await dragActorBy(icon(), 0, 0);
-            const after = global.display.focus_window;
-            const visible = order.filter(w => w !== minimized);
-            check(`${side}: minimizing a window skips it without changing indicator order`,
-                order.includes(minimized) && minimized.minimized && visible.includes(before) &&
-                after === visible[(visible.indexOf(before) + 1) % visible.length],
-                `minimized=${minimized?.get_title()} before=${before?.get_title()} after=${after?.get_title()}`);
-
-            if (side === 'bottom') {
-                before?.minimize();
-                await settle();
-                await dragActorBy(icon(), 0, 0);
-                check('window cycle: clicking with just one visible window leaves both others minimized',
-                    global.display.focus_window === after && minimized?.minimized && before?.minimized);
-
-                await rightClick(icon());
-                const entry = icon()._menu?._windowSection._getMenuItems()
-                    .find(item => item.label.text === minimized?.get_title());
-                if (entry)
-                    await dragActorBy(entry, 0, 0);
-                check('window cycle: Open Windows restores the parked window',
-                    entry && !minimized.minimized && global.display.focus_window === minimized);
-            }
-        }
-    } finally {
-        settings().set_string('position', 'bottom');
-        second?.delete(global.get_current_time());
-        third?.delete(global.get_current_time());
-        await waitFor(() => !global.display.list_all_windows().some(w => w === second || w === third), 5000);
-        await settle();
-    }
-    window.minimize();
-    await settle();
-    await dragActorBy(icon(), 0, 0);
-    check('window cycle: a single minimized window restores on the first click',
-        global.display.focus_window === window && !window.minimized);
 }
 
 /** Trash: a tile's footprint, and its icon follows the trash's state. */
@@ -1407,7 +1303,7 @@ async function testLightDock() {
     const line = ourDash()._separatorHandle.line.get_theme_node().get_background_color();
     const symbol = ourDash()._showAppsIcon._iconActor.get_theme_node().get_foreground_color();
     const appIcon = appItems().map(i => i.child).find(c => c._dot.visible);
-    const dot = windowDots(appIcon?._dot)[0]?.get_theme_node().get_background_color();
+    const dot = appIcon?._dot.get_first_child()?.get_theme_node().get_background_color();
     const expectedDot = appIcon?.app.get_windows().includes(global.display.focus_window) ? 255 : 166;
     check('light dock: dark dividers, white Show Apps symbol and neutral window dots',
         line.red === 0 && line.alpha > 0 && symbol.red === 255 && symbol.green === 255 &&
@@ -2035,7 +1931,7 @@ async function checkSideLayout(side) {
         report(`FAIL ${side}: running dot: no running app in the dock`);
     }
 
-    const item = appItems()[0];
+    const item = appItems().find(candidate => candidate.child.app.get_windows().length === 0);
     item.showLabel();
     await wait(300);
     const label = item.label;
@@ -2635,8 +2531,6 @@ async function main() {
     checkBlurOverBackground('default size');
     checkCorners();
     checkIconSpacing();
-    checkRunningDot();
-    checkRunningTile();
     await testKeyboardMenu();
     await testDockMenu();
     await testTrash();
@@ -2649,7 +2543,6 @@ async function main() {
     await testLightDock();
     await testHighContrast();
 
-    testRunningMarks(window);
     await testUnmatchedApp();
 
     // Out of the way of the dock for the drag test.
@@ -2724,10 +2617,8 @@ async function main() {
 
     // The dock at the left and the right edge, then back at the bottom.
     await testSides(window);
-    await testWindowIndicator(window);
-    await testWindowIndicatorOverflow(window);
+    await testWindowPreviews(window);
     await testTransientWindowIndicator(window);
-    await testWindowCycle(window);
     await checkInterruptedDrag();
 
     // Try teardown while Shell still owns the open popup's grab.

@@ -27,6 +27,7 @@ import {isVertical, orientationOf, stSide, type DockSide} from './side.js';
 import {ChildSlider} from './slide.js';
 import {TrashIcon} from './trash.js';
 import {focusedTaskbarWindow, taskbarWindows, WindowIndicator} from './windowIndicator.js';
+import {WindowPreviews} from './windowPreviews.js';
 
 // Use the stock dash's DASH_ANIMATION_TIME for item slides and drop
 // animations.
@@ -41,9 +42,6 @@ const LANDING_TIMEOUT_MS = 400;
 // not cause an item to appear and disappear. Measure the delay per window
 // because GNOME can replace the stand-in while matching the same window.
 const UNMATCHED_APP_DELAY_MS = 1000;
-
-// Style class that highlights the tile of a running app.
-const RUNNING_CLASS = 'basedock-running';
 
 // Match DASH_ITEM_LABEL_SHOW_TIME in dash.js when fading in tooltips.
 const LABEL_SHOW_TIME = 150;
@@ -186,6 +184,7 @@ export const BasedockDash = GObject.registerClass({
      */
     declare _windowsSince: WeakMap<Meta.Window, number>;
     declare _windowIndicators: WeakMap<AppIcon, WindowIndicator>;
+    declare _windowPreviews: WindowPreviews;
     declare _unmatchedTimeoutId: number;
     /** Pending fit scheduled after layout and before the next frame. */
     declare _refitLaterId: number;
@@ -262,8 +261,7 @@ export const BasedockDash = GObject.registerClass({
         this._setUpTrash();
         this._setUpEdgeGrip();
 
-        // Style running tiles with a class because St's :active state tracks a
-        // press.
+        this._windowPreviews = new WindowPreviews(this._side, this._background);
         global.display.connectObject(
             'window-created', (_display: Meta.Display, window: Meta.Window) =>
                 this._windowsSince.set(window, GLib.get_monotonic_time() / 1000),
@@ -272,8 +270,6 @@ export const BasedockDash = GObject.registerClass({
                 for (const icon of this._appIcons())
                     this._windowIndicators.get(icon)?.syncFocus(focused);
             }, this);
-        Shell.AppSystem.get_default().connectObject(
-            'app-state-changed', () => this._syncRunning(), this);
 
         // Icons are resized to fixed actor sizes (see resizeIcon), which
         // depend on the scale factor.
@@ -319,7 +315,7 @@ export const BasedockDash = GObject.registerClass({
             this._sizeTimeline?.stop();
             if (this._unmatchedTimeoutId)
                 GLib.source_remove(this._unmatchedTimeoutId);
-            Shell.AppSystem.get_default().disconnectObject(this);
+            this._windowPreviews.destroy();
             global.display.disconnectObject(this);
             St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);
             Main.layoutManager.disconnectObject(this);
@@ -519,14 +515,13 @@ export const BasedockDash = GObject.registerClass({
             : 0;
         const dot = appIcon._dot;
         this._windowIndicators.get(appIcon)!
-            .update(appIcon.app.get_windows(), this.iconSize, g, scaleFactor);
+            .update(appIcon.app.get_windows(), g, scaleFactor);
         const offset = g.dotGap - (g.backgroundPadding + border - g.dotSize);
-        const radius = `border-radius: ${Math.ceil(g.dotSize / 2)}px;`;
         if (!this._vertical) {
-            dot.style = `${radius} offset-y: ${offset}px;`;
+            dot.style = `offset-y: ${offset}px;`;
             return;
         }
-        dot.style = `${radius} offset-y: 0;`;
+        dot.style = 'offset-y: 0;';
         const rtl = dot.get_text_direction() === Clutter.TextDirection.RTL;
         dot.x_align = (this._side === 'left') !== rtl
             ? Clutter.ActorAlign.START : Clutter.ActorAlign.END;
@@ -651,22 +646,6 @@ export const BasedockDash = GObject.registerClass({
     }
 
     /**
-     * Mark running apps' tiles, by GNOME's own app state, as the stock
-     * running dot does (AppIcon._updateRunningStyle, appDisplay.js).
-     */
-    _syncRunning() {
-        for (const appIcon of this._appIcons())
-            this._syncRunningIcon(appIcon);
-    }
-
-    _syncRunningIcon(appIcon: AppIcon) {
-        if (appIcon.app.state === Shell.AppState.RUNNING)
-            appIcon.add_style_class_name(RUNNING_CLASS);
-        else
-            appIcon.remove_style_class_name(RUNNING_CLASS);
-    }
-
-    /**
      * Adapt the stock app item from dash.js to the dock's orientation, tile
      * styling and drag image. If an accepted drop creates this item, give it
      * its final size immediately and hide its icon until the drag image
@@ -683,13 +662,22 @@ export const BasedockDash = GObject.registerClass({
         // Icons grow into their tile's padding (src/geometry.ts).
         followIconGrow(appIcon.icon, size => geometryAt(size).iconGrow);
         this.#dragWithTile(appIcon);
-        this.#cycleAppWindows(appIcon);
-        const refreshIndicator = () => this.#styleRunningIndicator(appIcon, geometryAt(this.iconSize));
+        // DashItemContainer normally shows a tooltip on hover (dash.js).
+        // The preview takes its place when the app has a taskbar window.
+        const showLabel = item.showLabel.bind(item);
+        item.showLabel = () => {
+            if (taskbarWindows(app.get_windows()).length === 0)
+                showLabel();
+        };
+        const refreshWindows = () => {
+            this.#styleRunningIndicator(appIcon, geometryAt(this.iconSize));
+            this._windowPreviews.refresh(appIcon);
+        };
         this._windowIndicators.set(appIcon,
-            new WindowIndicator(appIcon._dot, this._vertical, refreshIndicator));
-        this._syncRunningIcon(appIcon);
+            new WindowIndicator(appIcon, appIcon._dot, this._side, refreshWindows));
         this._styleAppIcon(appIcon, geometryAt(this.iconSize));
-        app.connectObject('windows-changed', refreshIndicator, appIcon);
+        this._windowPreviews.watch(appIcon);
+        app.connectObject('windows-changed', refreshWindows, appIcon);
 
         const landing = this.#landing;
         if (landing?.applied && landing.app === app && !landing.appIcon) {
@@ -709,28 +697,13 @@ export const BasedockDash = GObject.registerClass({
         return item;
     }
 
-    /**
-     * Wrap AppIcon.activate() (appDisplay.js) on this dock item only.
-     * Keep GNOME's launch and focus behavior until one of the app's windows
-     * has focus, then advance through its visible windows in indicator order.
-     */
-    #cycleAppWindows(icon: AppIcon) {
-        const activate = icon.activate.bind(icon);
-        icon.activate = button => {
-            const event = Clutter.get_current_event();
-            const modifiers = event?.get_state() ?? 0;
-            const focused = focusedTaskbarWindow();
-            const windows = taskbarWindows(icon.app.get_windows());
-            const visible = windows.filter(window => !window.minimized);
-            const index = focused ? visible.indexOf(focused) : -1;
-            if (button !== Clutter.BUTTON_PRIMARY || (modifiers & Clutter.ModifierType.CONTROL_MASK) ||
-                windows.length < 2 || index < 0) {
-                activate(button);
-                return;
-            }
-            const next = visible[(index + 1) % visible.length];
-            Main.activateWindow(next, event?.get_time() ?? global.get_current_time());
-        };
+    dismissWindowPreviews() {
+        this._windowPreviews.dismiss();
+    }
+
+    override _onItemDragBegin() {
+        this.dismissWindowPreviews();
+        super._onItemDragBegin();
     }
 
     /**
@@ -1240,6 +1213,7 @@ export const BasedockDash = GObject.registerClass({
      * a tiled window is measured from the dock's initial edge.
      */
     beginResize(_x: number, _y: number) {
+        this.dismissWindowPreviews();
         this._sizeTimeline?.stop();
         this._sizeTimeline = null;
         this.#setIconSize(this._targetIconSize || this.iconSize);
@@ -1480,6 +1454,9 @@ export const BasedockDash = GObject.registerClass({
             viewport.add_child(this._box);
 
             const adjustment = vertical ? scroll.vadjustment : scroll.hadjustment;
+            // StScrollView disposes the adjustment before its destroy signal
+            // (st-scroll-view.c). The adjustment owns this handler.
+            adjustment.connect('notify::value', () => this.dismissWindowPreviews());
             global.stage.connectObject('notify::key-focus', () => {
                 let actor = global.stage.get_key_focus();
                 while (actor && actor.get_parent() !== this._box)

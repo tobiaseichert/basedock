@@ -414,6 +414,7 @@ export class Dock {
         dash.remove_transition('opacity');
 
         if (hidden) {
+            dash.dismissWindowPreviews();
             const [, thickness] = vertical
                 ? container.get_preferred_width(-1)
                 : container.get_preferred_height(-1);
