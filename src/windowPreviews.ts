@@ -199,7 +199,6 @@ export class WindowPreviews {
         const gap = PREVIEW_GAP * scaleFactor;
         const vertical = isVertical(this.#side);
         // Mapping applies the card padding and list spacing before measuring.
-        source.add_style_class_name('basedock-preview-open');
         this.#popup.show();
         const [minWidth, minHeight, naturalWidth, naturalHeight] = this.#list.get_preferred_size();
         const theme = this.#popup.get_theme_node();
@@ -273,7 +272,6 @@ export class WindowPreviews {
             global.compositor.get_laters().remove(this.#positionId);
             this.#positionId = 0;
         }
-        this.#source.remove_style_class_name('basedock-preview-open');
         this.#source = null;
         this.#popup.hide();
         this.#list.destroy_all_children();

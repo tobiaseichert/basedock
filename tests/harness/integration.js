@@ -849,8 +849,9 @@ async function testWindowPreviews(window) {
             const highlight = () => icon().icon.get_theme_node().get_background_gradient()[1]?.alpha;
             const onTile = highlight();
             await hover(cards[1]);
-            check(`${side}: the tile keeps its highlight as the pointer enters the preview`,
-                !icon().hover && previewPopup()?.hover && highlight() === onTile);
+            check(`${side}: the tile returns to its active highlight as the pointer enters the preview`,
+                !icon().hover && previewPopup()?.hover && onTile === Math.round(0.36 * 255) &&
+                highlight() === Math.round(0.29 * 255));
 
             await dragActorBy(cards[1], 0, 0);
             check(`${side}: clicking the thumbnail restores the selected window and closes the preview`,

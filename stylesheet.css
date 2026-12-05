@@ -148,6 +148,11 @@
     background-color: transparent;
 }
 
+/* Apply hover changes in one frame as the pointer crosses into a preview. */
+#dash.basedock .dash-item-container .overview-tile .overview-icon {
+    transition-duration: 0ms;
+}
+
 /*
  * Show a softer gradient for the active app and a stronger one for hover, focus
  * and press. The interaction rules come last so they win at equal specificity.
@@ -160,7 +165,6 @@
     background-gradient-end: rgba(255, 255, 255, 0.19);
 }
 
-#dash.basedock .dash-item-container .overview-tile.basedock-preview-open .overview-icon,
 #dash.basedock .dash-item-container .overview-tile:hover .overview-icon,
 #dash.basedock .dash-item-container .overview-tile:focus .overview-icon,
 #dash.basedock .dash-item-container .overview-tile:active .overview-icon,
