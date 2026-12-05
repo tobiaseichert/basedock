@@ -16,6 +16,7 @@ import St from 'gi://St';
 import * as AppFavorites from 'resource:///org/gnome/shell/ui/appFavorites.js';
 import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 
@@ -906,6 +907,151 @@ async function testTransientWindowIndicator(window) {
         second?.delete(global.get_current_time());
         third?.delete(global.get_current_time());
         await waitFor(() => !global.display.list_all_windows().some(w => w === second || w === third), 5000);
+        await settle();
+    }
+}
+
+const NOTIFIER_ID = 'org.basedock.Notifier';
+const NOTIFIER_TITLE = 'basedock notifier window';
+
+/**
+ * Start a GTK app with its own desktop file, so Shell gives its notifications
+ * an application policy and the dock can focus it.
+ */
+async function startNotifierApp() {
+    const dir = GLib.build_filenamev([GLib.get_user_data_dir(), 'applications']);
+    const desktopFile = GLib.build_filenamev([dir, `${NOTIFIER_ID}.desktop`]);
+    GLib.file_set_contents(desktopFile,
+        '[Desktop Entry]\nType=Application\nName=Notifier\nExec=true\nIcon=mail-unread\n');
+    const script = GLib.build_filenamev([GLib.get_user_cache_dir(), 'basedock-notifier.js']);
+    GLib.file_set_contents(script, `import Gtk from 'gi://Gtk?version=4.0';
+const app = new Gtk.Application({application_id: '${NOTIFIER_ID}'});
+app.connect('activate', () => new Gtk.ApplicationWindow({
+    application: app, title: '${NOTIFIER_TITLE}', default_width: 300, default_height: 200,
+}).present());
+app.run([]);
+`);
+    const appSystem = Shell.AppSystem.get_default();
+    await waitFor(() => appSystem.lookup_app(`${NOTIFIER_ID}.desktop`), 5000);
+    const launcher = new Gio.SubprocessLauncher({flags: Gio.SubprocessFlags.NONE});
+    launcher.setenv('WAYLAND_DISPLAY', 'basedock-test-0', true);
+    const process = launcher.spawnv(['gjs', '-m', script]);
+    const window = await waitFor(() => global.display.list_all_windows()
+        .find(w => w.get_title() === NOTIFIER_TITLE), 5000);
+    await settle();
+    const app = window && Shell.WindowTracker.get_default().get_window_app(window);
+    return {window, app, desktopFile, process};
+}
+
+/** Send a notification from `app`'s message tray source, as the daemons do. */
+function notifyFrom(app, params = {}) {
+    let source = Main.messageTray.getSources()
+        .find(s => `${s.policy.id}.desktop` === app.get_id());
+    if (!source) {
+        source = new MessageTray.Source({
+            title: app.get_name(),
+            policy: MessageTray.NotificationPolicy.newForApp(app),
+        });
+        Main.messageTray.add(source);
+    }
+    const notification = new MessageTray.Notification({
+        source, title: 'basedock test', body: 'Unread', ...params,
+    });
+    source.addNotification(notification);
+    return notification;
+}
+
+/** The notification dot of `app`'s icon at the current position. */
+function notificationDotOf(app) {
+    const icon = appItems().find(item => item.child?.app === app)?.child;
+    const dot = icon?._iconContainer.get_children()
+        .find(actor => actor.name === 'basedock-notification-layer')?.get_first_child();
+    return {icon, dot};
+}
+
+function checkNotificationDot(name, app) {
+    const {icon, dot} = notificationDotOf(app);
+    const {scaleFactor} = St.ThemeContext.get_for_stage(global.stage);
+    const g = geometryAt(ourDash().iconSize);
+    const {origin: tile, size: tileSize} = icon.icon.get_transformed_extents();
+    const {origin, size} = dot.get_transformed_extents();
+    const inset = g.notificationDotInset * scaleFactor;
+    const corner = [tile.x + tileSize.width - inset - origin.x - size.width, origin.y - tile.y - inset];
+    const diameter = g.notificationDotSize * scaleFactor;
+    check(`${name}: a dot in the tile's top-right corner`,
+        dot.mapped && corner.every(d => Math.abs(d) <= 1) &&
+        size.width === diameter && size.height === diameter,
+        `mapped=${dot.mapped} corner=${corner} size=${size.width}x${size.height}`);
+}
+
+/**
+ * An app's icon shows a dot for notifications that arrived since the app
+ * last had focus. The notification list stays as it is.
+ */
+async function testNotificationDots(window) {
+    const {window: notifierWindow, app, desktopFile, process} = await startNotifierApp();
+    const shown = () => notificationDotOf(app).dot?.visible ?? false;
+    const focus = async w => {
+        w.activate(global.get_current_time());
+        await waitFor(() => global.display.focus_window === w, 2000, 50);
+    };
+    const reenable = async () => {
+        Main.extensionManager.disableExtension(UUID);
+        await settle();
+        Main.extensionManager.enableExtension(UUID);
+        await settle();
+    };
+    const source = () => Main.messageTray.getSources()
+        .find(s => `${s.policy.id}.desktop` === app.get_id());
+    try {
+        const ready = app?.get_id() === `${NOTIFIER_ID}.desktop` && notificationDotOf(app).icon;
+        check('notification dot: the app has a desktop file and an icon', ready, `${app?.get_id()}`);
+        if (!ready)
+            return;
+        await focus(window);
+        check('notification dot: none without notifications', !shown());
+
+        notifyFrom(app);
+        check('notification dot: a notification for an app in the background shows a dot',
+            await waitFor(shown, 2000, 50));
+        await settle();
+        checkNotificationDot('bottom', app);
+        for (const side of ['left', 'right', 'bottom']) {
+            settings().set_string('position', side);
+            await settle();
+            checkNotificationDot(`${side} (rebuilt dock)`, app);
+        }
+
+        await focus(notifierWindow);
+        check('notification dot: focusing the app hides the dot and keeps the notification listed',
+            await waitFor(() => !shown(), 2000, 50) && source()?.notifications.length === 1);
+        notifyFrom(app);
+        await wait(300);
+        check('notification dot: a notification while the app has focus adds no dot',
+            !shown() && source()?.notifications.length === 2);
+
+        await focus(window);
+        notifyFrom(app, {isTransient: true});
+        await wait(300);
+        check('notification dot: a transient notification adds no dot', !shown());
+
+        await reenable();
+        check('notification dot: seen notifications stay seen after re-enabling', !shown());
+        notifyFrom(app);
+        await waitFor(shown, 2000, 50);
+        await reenable();
+        check('notification dot: an unseen notification keeps its dot after re-enabling', shown());
+
+        source()?.destroy();
+        check('notification dot: clearing the app\'s notifications hides the dot',
+            await waitFor(() => !shown(), 2000, 50));
+    } finally {
+        if (app)
+            source()?.destroy();
+        notifierWindow?.delete(global.get_current_time());
+        process.force_exit();
+        await waitFor(() => !global.display.list_all_windows().includes(notifierWindow), 5000);
+        GLib.unlink(desktopFile);
         await settle();
     }
 }
@@ -2620,6 +2766,7 @@ async function main() {
     await testSides(window);
     await testWindowPreviews(window);
     await testTransientWindowIndicator(window);
+    await testNotificationDots(window);
     await checkInterruptedDrag();
 
     // Try teardown while Shell still owns the open popup's grab.

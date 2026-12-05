@@ -225,6 +225,15 @@
     background-color: #ffffff;
 }
 
+/*
+ * An app's unseen notifications (src/notificationDot.ts), sized inline from
+ * src/geometry.ts. It sits on the icon, so it keeps one look in every style.
+ */
+#dash.basedock .dash-item-container .basedock-notification-dot {
+    background-color: #f66151;  /* GNOME palette Red 1 */
+    box-shadow: 0 0 2px rgba(0, 0, 0, 0.45);
+}
+
 .basedock-window-previews {
     padding: 5px;
     background-color: #252528;

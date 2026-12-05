@@ -33,6 +33,9 @@ const REFERENCE = {
     /** The running dot, and its gap to the tile. */
     dotSize: 5,
     dotGap: 4,
+    /** The dot for unseen notifications, and its inset from the tile's corner. */
+    notificationDotSize: 10,
+    notificationDotInset: 2,
 };
 
 export type Geometry = typeof REFERENCE & {
@@ -76,6 +79,8 @@ export function geometryAt(size: number): Geometry {
         footprint: 2 * tilePadding + iconGrow,
         endPadding,
         backgroundRadius: px(REFERENCE.backgroundRadius),
+        notificationDotSize: px(REFERENCE.notificationDotSize, 4),
+        notificationDotInset: px(REFERENCE.notificationDotInset),
     };
 }
 

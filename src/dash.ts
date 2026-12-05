@@ -22,6 +22,7 @@ import {
     type DockMeasurements, type Geometry,
 } from './geometry.js';
 import {followIconGrow, iconGrowOf, resizeIcon, setUpGrowingIcon} from './iconGrow.js';
+import {AppNotifications, NotificationDot} from './notificationDot.js';
 import {ResizeDrag, ResizeHandle, type ResizeTarget} from './resize.js';
 import {isVertical, orientationOf, stSide, type DockSide} from './side.js';
 import {ChildSlider} from './slide.js';
@@ -185,6 +186,8 @@ export const BasedockDash = GObject.registerClass({
     declare _windowsSince: WeakMap<Meta.Window, number>;
     declare _windowIndicators: WeakMap<AppIcon, WindowIndicator>;
     declare _windowPreviews: WindowPreviews;
+    declare _notifications: AppNotifications;
+    declare _notificationDots: WeakMap<AppIcon, NotificationDot>;
     declare _unmatchedTimeoutId: number;
     /** Pending fit scheduled after layout and before the next frame. */
     declare _refitLaterId: number;
@@ -222,6 +225,7 @@ export const BasedockDash = GObject.registerClass({
         this._settings = null;
         this._windowsSince = new WeakMap();
         this._windowIndicators = new WeakMap();
+        this._notificationDots = new WeakMap();
         this._unmatchedTimeoutId = 0;
         this._growLimit = () => Infinity;
         this._targetIconSize = 0;
@@ -262,6 +266,13 @@ export const BasedockDash = GObject.registerClass({
         this._setUpEdgeGrip();
 
         this._windowPreviews = new WindowPreviews(this._side, this._background);
+        this._notifications = new AppNotifications();
+        this._notifications.connectObject('changed', (_notifications: AppNotifications, appId: string) => {
+            for (const appIcon of this._appIcons()) {
+                if (appIcon.app.get_id() === appId)
+                    this.#syncNotificationDot(appIcon);
+            }
+        }, this);
         global.display.connectObject(
             'window-created', (_display: Meta.Display, window: Meta.Window) =>
                 this._windowsSince.set(window, GLib.get_monotonic_time() / 1000),
@@ -316,6 +327,8 @@ export const BasedockDash = GObject.registerClass({
             if (this._unmatchedTimeoutId)
                 GLib.source_remove(this._unmatchedTimeoutId);
             this._windowPreviews.destroy();
+            this._notifications.disconnectObject(this);
+            this._notifications.destroy();
             global.display.disconnectObject(this);
             St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);
             Main.layoutManager.disconnectObject(this);
@@ -504,6 +517,13 @@ export const BasedockDash = GObject.registerClass({
     _styleAppIcon(appIcon: AppIcon, g: Geometry) {
         this._styleTile(appIcon, appIcon.icon, g);
         this.#styleRunningIndicator(appIcon, g);
+        this._notificationDots.get(appIcon)?.style(g);
+    }
+
+    #syncNotificationDot(appIcon: AppIcon) {
+        const dot = this._notificationDots.get(appIcon);
+        if (dot)
+            dot.shown = this._notifications.hasUnseen(appIcon.app.get_id());
     }
 
     #styleRunningIndicator(appIcon: AppIcon, g: Geometry) {
@@ -675,6 +695,8 @@ export const BasedockDash = GObject.registerClass({
         };
         this._windowIndicators.set(appIcon,
             new WindowIndicator(appIcon, appIcon._dot, this._side, refreshWindows));
+        this._notificationDots.set(appIcon, new NotificationDot(appIcon));
+        this.#syncNotificationDot(appIcon);
         this._styleAppIcon(appIcon, geometryAt(this.iconSize));
         this._windowPreviews.watch(appIcon);
         app.connectObject('windows-changed', refreshWindows, appIcon);
