@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Tobias Eichert
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-import type Meta from 'gi://Meta';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import type {Geometry} from './geometry.js';
@@ -13,12 +14,40 @@ export function taskbarWindows(windows: Meta.Window[]) {
         .sort((a, b) => a.get_stable_sequence() - b.get_stable_sequence());
 }
 
-/** A focused dialog that skips the taskbar shares its parent's indicator. */
-export function focusedTaskbarWindow() {
-    let window: Meta.Window | null = global.display.focus_window;
+const MENU_TYPES = new Set([
+    Meta.WindowType.MENU,
+    Meta.WindowType.DROPDOWN_MENU,
+    Meta.WindowType.POPUP_MENU,
+    Meta.WindowType.COMBO,
+]);
+
+/**
+ * The taskbar window that stands for `focused`. A window that skips the
+ * taskbar stands for its transient parent, as in Shell's window tracker
+ * (shell-window-tracker.c).
+ *
+ * Some X11 apps open menus as separate windows without a parent. Steam's
+ * menus take focus as the pointer moves over them, and Shell then sees no
+ * focused app. Use its app's most recent non-minimized taskbar window
+ * (shell-app.c lists windows most recent first). Limit the fallback to
+ * parentless menus so other windows, such as the desktop, keep their own
+ * focus behavior.
+ */
+export function taskbarWindowFor(focused: Meta.Window | null,
+    appOf: (window: Meta.Window) => Shell.App | null) {
+    let window = focused;
     while (window?.skip_taskbar)
         window = window.get_transient_for();
-    return window;
+    if (window || !focused || focused.get_transient_for() ||
+        !MENU_TYPES.has(focused.get_window_type()))
+        return window;
+    return appOf(focused)?.get_windows().find(w => !w.skip_taskbar && !w.minimized) ?? null;
+}
+
+/** The taskbar window whose app's indicator shows focus, if any. */
+export function focusedTaskbarWindow() {
+    const tracker = Shell.WindowTracker.get_default();
+    return taskbarWindowFor(global.display.focus_window, window => tracker.get_window_app(window));
 }
 
 /** Draw one mark inside the stock AppIcon indicator actor. */

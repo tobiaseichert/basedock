@@ -25,6 +25,7 @@ import {dockSizeAt, geometryAt, showAppsSymbolMargin} from '../geometry.js';
 import {MinimizeTarget} from '../minimizeTarget.js';
 import {OverviewSideRoom} from '../overviewRoom.js';
 import {StockDashTakeover} from '../stockDash.js';
+import {taskbarWindowFor} from '../windowIndicator.js';
 import {UUID, VirtualPointer, check, hideOverview, once, report, runAfterStartup, wait, dockContainer} from './lib.js';
 
 const TEST_WINDOW_TITLE = 'basedock test window';
@@ -1054,6 +1055,41 @@ async function testNotificationDots(window) {
         GLib.unlink(desktopFile);
         await settle();
     }
+}
+
+/**
+ * Which window's indicator shows focus. The headless Shell runs without X11,
+ * so use stand-ins for X11 windows such as Steam's menus, which skip the
+ * taskbar and name no parent.
+ */
+function checkParentlessMenus() {
+    const fake = (type, {skip = false, parent = null, minimized = false} = {}) => ({
+        skip_taskbar: skip,
+        minimized,
+        get_transient_for: () => parent,
+        get_window_type: () => type,
+    });
+    const recent = fake(Meta.WindowType.NORMAL);
+    const older = fake(Meta.WindowType.NORMAL);
+    const minimized = fake(Meta.WindowType.NORMAL, {minimized: true});
+    const menu = fake(Meta.WindowType.POPUP_MENU, {skip: true});
+    // ShellApp lists the most recently used window first.
+    const app = {get_windows: () => [menu, minimized, recent, older]};
+    const appOf = window => app.get_windows().includes(window) ? app : null;
+    const dialog = fake(Meta.WindowType.DIALOG, {skip: true, parent: older});
+    const desktop = fake(Meta.WindowType.DESKTOP, {skip: true});
+    const strayMenu = fake(Meta.WindowType.DROPDOWN_MENU, {skip: true});
+    const desktopMenu = fake(Meta.WindowType.POPUP_MENU, {skip: true, parent: desktop});
+    check('focus: a taskbar window stands for itself', taskbarWindowFor(older, appOf) === older);
+    check('focus: a dialog that skips the taskbar stands for its parent',
+        taskbarWindowFor(dialog, appOf) === older);
+    check('focus: a menu without a parent stands for its app\'s most recent non-minimized window',
+        taskbarWindowFor(menu, appOf) === recent);
+    check('focus: a menu whose parent skips the taskbar does not fall back to another app window',
+        taskbarWindowFor(desktopMenu, () => app) === null);
+    check('focus: other windows without a parent stand for none',
+        taskbarWindowFor(desktop, () => app) === null && taskbarWindowFor(strayMenu, appOf) === null &&
+        taskbarWindowFor(null, appOf) === null);
 }
 
 /** Trash: a tile's footprint, and its icon follows the trash's state. */
@@ -2766,6 +2802,7 @@ async function main() {
     await testSides(window);
     await testWindowPreviews(window);
     await testTransientWindowIndicator(window);
+    checkParentlessMenus();
     await testNotificationDots(window);
     await checkInterruptedDrag();
 
