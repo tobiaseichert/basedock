@@ -39,6 +39,8 @@ const REFERENCE = {
 };
 
 export type Geometry = typeof REFERENCE & {
+    barLength: number;
+    barThickness: number;
     /** Extra space beyond the icon size in a tile's footprint (2T + G). */
     footprint: number;
     /** P - S: the background's padding at the dock's ends. */
@@ -52,8 +54,8 @@ export type Geometry = typeof REFERENCE & {
  * end padding (P - S). This avoids jumps when several individual lengths
  * would otherwise round up together.
  *
- * Keep window dots at least 2px wide. The background padding leaves room
- * for the dot, its gap to the tile and a pixel clear of the background edge.
+ * Keep inactive window dots at least 3px wide. The background padding leaves
+ * room for the dot, its gap to the tile and a pixel clear of the background edge.
  */
 export function geometryAt(size: number): Geometry {
     const scale = size / DEFAULT_ICON_SIZE;
@@ -63,7 +65,8 @@ export function geometryAt(size: number): Geometry {
     const tilePadding = px(T);
     const iconGrow = Math.max(1, px(2 * S + 2 * T + G) - 2 * itemMargin - 2 * tilePadding);
     const endPadding = px(P - S);
-    const dotSize = px(REFERENCE.dotSize, 2);
+    const indicatorSize = px(REFERENCE.dotSize, 2);
+    const dotSize = Math.max(3, indicatorSize);
     const dotGap = px(REFERENCE.dotGap);
     const backgroundPadding = Math.max(endPadding + itemMargin, dotSize + dotGap + 1);
     const tileRadius = px(REFERENCE.tileRadius);
@@ -76,6 +79,8 @@ export function geometryAt(size: number): Geometry {
         handlePadding: px(REFERENCE.handlePadding),
         dotSize,
         dotGap,
+        barLength: 3 * indicatorSize,
+        barThickness: Math.max(2, indicatorSize - 1),
         footprint: 2 * tilePadding + iconGrow,
         endPadding,
         backgroundRadius: px(REFERENCE.backgroundRadius),

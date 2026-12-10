@@ -60,6 +60,7 @@ export class WindowIndicator {
     #tracked = new Set<Meta.Window>();
     #windows: Meta.Window[] = [];
     #dotDiameter = 0;
+    #barLength = 0;
     #barThickness = 0;
 
     constructor(icon: St.Widget, host: St.Widget, side: DockSide, refresh: () => void) {
@@ -85,7 +86,8 @@ export class WindowIndicator {
         this.#tracked = tracked;
         this.#windows = taskbarWindows(appWindows);
         this.#dotDiameter = g.dotSize * scaleFactor;
-        this.#barThickness = Math.max(2, g.dotSize - 1) * scaleFactor;
+        this.#barLength = g.barLength * scaleFactor;
+        this.#barThickness = g.barThickness * scaleFactor;
         this.#mark.style = `border-radius: ${Math.ceil(g.dotSize / 2)}px;`;
         this.syncFocus(focusedTaskbarWindow());
     }
@@ -101,7 +103,7 @@ export class WindowIndicator {
         }
 
         const diameter = this.#dotDiameter;
-        const length = active ? 3 * diameter : diameter;
+        const length = active ? this.#barLength : diameter;
         const vertical = isVertical(this.#side);
         const thickness = active ? this.#barThickness : diameter;
         this.#host.set_size(vertical ? diameter : length, vertical ? length : diameter);

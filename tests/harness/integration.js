@@ -739,7 +739,7 @@ async function hover(actor) {
     await pointer.moveTo(Math.round(origin.x + size.width / 2), Math.round(origin.y + size.height / 2));
 }
 
-function checkWindowMark(side, icon, active) {
+function checkWindowMark(side, icon, active, [length, thickness] = []) {
     const mark = icon?._dot.get_first_child();
     const vertical = side !== 'bottom';
     const short = mark?.[vertical ? 'width' : 'height'];
@@ -753,14 +753,16 @@ function checkWindowMark(side, icon, active) {
     const center = vertical ? dot.y + dotSize.height / 2 - tile.y - tileSize.height / 2
         : dot.x + dotSize.width / 2 - tile.x - tileSize.width / 2;
     const shade = active ? 255 : 166;
-    const {dotSize: diameter} = geometryAt(ourDash().iconSize);
-    const thickness = active ? Math.max(2, diameter - 1) : diameter;
+    const {iconSize} = ourDash();
+    const {dotSize: diameter, dotGap, barLength, barThickness} = geometryAt(iconSize);
+    length ??= active ? barLength : diameter;
+    thickness ??= active ? barThickness : diameter;
     const shape = active ? 'short white bar' : 'gray dot';
-    check(`${side}: ${shape}`,
-        mark?.mapped && long === diameter * (active ? 3 : 1) && short === thickness && color?.red === shade &&
+    check(`${side}: ${shape} at icon size ${iconSize}`,
+        mark?.mapped && long === length && short === thickness && color?.red === shade &&
         color.green === shade && color.blue === shade &&
         icon.has_style_class_name('basedock-window-active') === active &&
-        Math.abs(gap - geometryAt(ourDash().iconSize).dotGap) <= 1 && Math.abs(center) <= 1,
+        Math.abs(gap - dotGap) <= 1 && Math.abs(center) <= 1,
         `mark=${mark?.width}x${mark?.height} color=${color?.to_string()} gap=${gap} center=${center}`);
 }
 
@@ -774,6 +776,7 @@ async function testWindowPreviews(window) {
     };
 
     let second;
+    const preferredSize = settings().get_int('icon-size');
     try {
         for (const side of ['bottom', 'left', 'right']) {
             settings().set_string('position', side);
@@ -782,10 +785,17 @@ async function testWindowPreviews(window) {
             window.minimize();
             await settle();
             checkWindowMark(side, icon(), false);
+            settings().set_int('icon-size', 16);
+            await settle();
+            check(`${side}: dock reaches its minimum icon size`, ourDash().iconSize === 16);
+            checkWindowMark(side, icon(), false, [3, 3]);
 
             await dragActorBy(icon(), 0, 0);
             check(`${side}: clicking a minimized app restores its window`,
                 !window.minimized && global.display.focus_window === window);
+            checkWindowMark(side, icon(), true, [6, 2]);
+            settings().set_int('icon-size', preferredSize);
+            await settle();
             checkWindowMark(side, icon(), true);
 
             await moveAway();
@@ -872,6 +882,7 @@ async function testWindowPreviews(window) {
         }
     } finally {
         second?.delete(global.get_current_time());
+        settings().set_int('icon-size', preferredSize);
         settings().set_string('position', 'bottom');
         await moveAway();
         await settle();
