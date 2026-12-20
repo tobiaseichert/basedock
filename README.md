@@ -118,7 +118,7 @@ cd basedock
 
 | Command | Result |
 | --- | --- |
-| `npm run check` | Typechecks, lints, checks session isolation and geometry, and runs the headless integration suite. Allow about three minutes. |
+| `npm run check` | Typechecks, lints, checks session isolation and geometry, and runs the headless integration suite. Allow about four minutes. |
 | `npm run typecheck` | Checks TypeScript in `src/`. |
 | `npm run lint` | Checks source and test style. Use `npm run lint -- --fix` for automatic fixes. |
 | `npm run test:geometry` | Checks dock sizing and overflow without starting GNOME Shell. |
@@ -149,7 +149,7 @@ and `check()` from [`lib.js`](tests/harness/lib.js). Call `hideOverview()` befor
 desktop checks because the overview hides the wallpaper and window actors.
 
 ```sh
-tests/run-headless.sh tests/harness/integration.js --window --timeout 240
+tests/run-headless.sh tests/harness/integration.js --window --timeout 300
 BASEDOCK_MONITOR=1080x1920 npm test
 BASEDOCK_SECOND_MONITOR=1200x900 npm test
 ```

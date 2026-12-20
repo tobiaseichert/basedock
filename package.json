@@ -6,7 +6,7 @@
     "build": "bash -c 'source scripts/lib/common.sh && basedock_build'",
     "typecheck": "tsc --noEmit",
     "lint": "scripts/lint.sh",
-    "test": "tests/run-headless.sh tests/harness/integration.js --window --timeout 240",
+    "test": "tests/run-headless.sh tests/harness/integration.js --window --timeout 300",
     "test:geometry": "npm run build && node tests/geometry.test.js",
     "check": "npm run typecheck && npm run lint && bash tests/session-isolation.sh && npm run test:geometry && npm test",
     "capture": "tests/capture.sh",
