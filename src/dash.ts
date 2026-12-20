@@ -236,12 +236,15 @@ export const BasedockDash = GObject.registerClass({
         this._showAppsGicon = showAppsGicon ??
             new Gio.ThemedIcon({name: 'view-app-grid-symbolic'});
         super._init();
-        // Dash._redisplay() in dash.js assumes that one app moves at a time.
-        // During removal animations, a bulk favorites update can otherwise
-        // place the separator past the last child.
+        // Dash._redisplay() in js/ui/dash.js counts slots to place the
+        // separator. It misses the placeholder we keep for an accepted
+        // drop and can overcount items animating out during bulk changes.
+        // Keep its placement during normal removals, but use the first
+        // live non-favorite during a drop or if the index is out of range.
         const setChildIndex = this._box.set_child_at_index.bind(this._box);
         this._box.set_child_at_index = (child, index) => {
-            if (child !== this._separator || index < this._box.get_n_children()) {
+            const useStockIndex = !this.#landing?.placeholder && index < this._box.get_n_children();
+            if (child !== this._separator || useStockIndex) {
                 setChildIndex(child, index);
                 return;
             }

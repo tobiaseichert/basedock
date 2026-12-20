@@ -2380,6 +2380,47 @@ async function checkSideOverview(side, bottomDots) {
     await settle();
 }
 
+/** Pin a running app just before the last favorite, leaving another app unpinned. */
+async function checkPinRunning(side) {
+    const dash = ourDash();
+    const favorites = AppFavorites.getAppFavorites().getFavorites();
+    const app = favorites.pop();
+    const appSystem = dash._appSystem;
+    // The test window has no desktop file, so Shell cannot pin it. Report
+    // a fixture as running alongside it while we drag the fixture back in.
+    dash._appSystem = {get_running: () => [app, ...appSystem.get_running()]};
+    const before = global.settings.get_strv('favorite-apps');
+    try {
+        global.settings.set_strv('favorite-apps', favorites.map(a => a.get_id()));
+        await settle();
+        const items = appItems();
+        const source = items[favorites.length];
+        const last = items[favorites.length - 1];
+        const vertical = side !== 'bottom';
+        const axis = vertical ? 1 : 0;
+        const distance = last.get_transformed_position()[axis] -
+            source.get_transformed_position()[axis] - dash.iconSize / 3;
+        await dragActorBy(source, vertical ? 0 : distance, vertical ? distance : 0);
+
+        const expected = [...favorites];
+        expected.splice(-1, 0, app);
+        const pinned = AppFavorites.getAppFavorites().getFavorites();
+        check(`${side}: drop pins the running app before the last favorite`,
+            pinned.length === expected.length && pinned.every((a, i) => a === expected[i]));
+        const children = dash._box.get_children();
+        const divider = children.indexOf(dash._separator);
+        const shown = appItems().filter(item => children.indexOf(item) < divider)
+            .map(item => item.child._delegate.app);
+        check(`${side}: all favorites stay before the divider in order`,
+            shown.length === expected.length && shown.every((a, i) => a === expected[i]),
+            shown.map(a => a.get_id()).join(', '));
+    } finally {
+        dash._appSystem = appSystem;
+        global.settings.set_strv('favorite-apps', before);
+        await settle();
+    }
+}
+
 /** Drag the first icon down the column, between the third and fourth (as testReorder). */
 async function checkSideReorder(side) {
     const favorites = AppFavorites.getAppFavorites();
@@ -2488,6 +2529,7 @@ async function testSides(window) {
         await checkSideWindows(window, side);
         await checkSideOverview(side, bottomDots);
         await checkSideReorder(side);
+        await checkPinRunning(side);
     }
 
     settings().set_string('position', 'bottom');
@@ -2746,6 +2788,7 @@ async function main() {
     await testReorder();
     await testDragBackToOwnSlot();
     await testOneStepRight();
+    await checkPinRunning('bottom');
 
     // Show Apps behaves as a toggle that returns to the desktop.
     await clickShowApps({name: 'desktop → app grid', overview: true, appGrid: true});
