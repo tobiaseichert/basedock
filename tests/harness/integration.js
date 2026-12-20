@@ -328,8 +328,11 @@ async function testDragImage() {
             const image = Main.uiGroup.get_children()
                 .find(a => a.has_style_class_name?.('basedock-drag-tile'));
             if (image && !seen) {
+                const [, start, end] = image.get_theme_node().get_background_gradient();
                 seen = {
                     hasIcon: image.get_child() instanceof St.Icon,
+                    iconOpacity: image.get_child().opacity,
+                    backgroundAlpha: [start.alpha, end.alpha],
                     width: Math.round(image.width),
                     height: Math.round(image.height),
                 };
@@ -345,6 +348,9 @@ async function testDragImage() {
     if (seen) {
         check('drag image: the icon sits inside the tile',
             seen.hasIcon, JSON.stringify(seen));
+        check('drag image: the tile background is translucent and the icon stays opaque',
+            seen.backgroundAlpha.every(alpha => alpha > 0 && alpha < 255) &&
+            seen.iconOpacity === 255, JSON.stringify(seen));
         check('drag image: same size as the on-dock tile',
             seen.width === Math.round(tw) && seen.height === Math.round(th),
             `image=${seen.width}x${seen.height} tile=${tw}x${th}`);

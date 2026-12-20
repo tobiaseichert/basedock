@@ -266,21 +266,17 @@
     border-radius: 5px;
 }
 
-/*
- * Use an opaque gradient to reproduce the tile's appearance when the drag
- * image is drawn away from the dock. The light variant has enough contrast to
- * remain visible over light backgrounds.
- */
+/* Let the drop target show through the tile without fading the icon. */
 .basedock-drag-tile {
     border-width: 0;            /* padding T, corners R: src/dash.ts */
     background-gradient-direction: vertical;
-    background-gradient-start: #808082;
-    background-gradient-end: #68686a;
+    background-gradient-start: rgba(128, 128, 130, 0.6);
+    background-gradient-end: rgba(104, 104, 106, 0.6);
 }
 
 .basedock-drag-tile.basedock-light {
-    background-gradient-start: #e6e6e9;
-    background-gradient-end: #d2d2d6;
+    background-gradient-start: rgba(230, 230, 233, 0.6);
+    background-gradient-end: rgba(210, 210, 214, 0.6);
 }
 
 /*
