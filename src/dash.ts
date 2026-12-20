@@ -506,17 +506,6 @@ export const BasedockDash = GObject.registerClass({
         tile.style = `padding: ${g.tilePadding}px; border-radius: ${g.tileRadius}px;`;
     }
 
-    /**
-     * Style the running indicator at g.dotGap from the tile toward the edge.
-     * In a row, AppIcon anchors it to the icon container's bottom
-     * (appDisplay.js), P plus the background border below the tile. Offset it
-     * upward with _updateDotStyle().
-     *
-     * In a column, anchor it to the container's screen-edge side and translate
-     * it toward the tile. AppIcon provides only a vertical offset. Compensate
-     * for Clutter swapping START and END in right-to-left layouts to keep
-     * the indicator on the physical screen-edge side.
-     */
     _styleAppIcon(appIcon: AppIcon, g: Geometry) {
         this._styleTile(appIcon, appIcon.icon, g);
         this.#styleRunningIndicator(appIcon, g);
@@ -536,20 +525,17 @@ export const BasedockDash = GObject.registerClass({
         const border = this._background.get_stage()
             ? this._background.get_theme_node().get_border_width(stSide(this._side)) / scaleFactor
             : 0;
-        const dot = appIcon._dot;
         this._windowIndicators.get(appIcon)!
-            .update(appIcon.app.get_windows(), g, scaleFactor);
-        const offset = g.dotGap - (g.backgroundPadding + border - g.dotSize);
-        if (!this._vertical) {
-            dot.style = `offset-y: ${offset}px;`;
+            .update(appIcon.app.get_windows(), g, scaleFactor, border);
+        // AppIcon in js/ui/appDisplay.js anchors the host at the bottom.
+        // On side docks, account for Clutter swapping START and END in RTL.
+        if (!this._vertical)
             return;
-        }
-        dot.style = 'offset-y: 0;';
+        const dot = appIcon._dot;
         const rtl = dot.get_text_direction() === Clutter.TextDirection.RTL;
         dot.x_align = (this._side === 'left') !== rtl
             ? Clutter.ActorAlign.START : Clutter.ActorAlign.END;
         dot.y_align = Clutter.ActorAlign.CENTER;
-        dot.translation_x = (this._side === 'left' ? -offset : offset) * scaleFactor;
     }
 
     /**

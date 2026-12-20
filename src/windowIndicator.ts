@@ -5,7 +5,7 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
-import type {Geometry} from './geometry.js';
+import {type Geometry, WINDOW_MARK} from './geometry.js';
 import {isVertical, type DockSide} from './side.js';
 
 // Match Shell's window filter (appMenu.js) and use creation order in previews.
@@ -59,19 +59,23 @@ export class WindowIndicator {
     readonly #refresh: () => void;
     #tracked = new Set<Meta.Window>();
     #windows: Meta.Window[] = [];
-    #dotDiameter = 0;
-    #barLength = 0;
-    #barThickness = 0;
+    #scaleFactor = 1;
 
     constructor(icon: St.Widget, host: St.Widget, side: DockSide, refresh: () => void) {
         this.#icon = icon;
         this.#host = host;
         this.#side = side;
         this.#refresh = refresh;
+        // Scale from the edge facing the screen boundary so the dot and
+        // bar stay centered along the dock and share the same baseline.
+        if (isVertical(side))
+            this.#mark.set_pivot_point(side === 'left' ? 0 : 1, 0.5);
+        else
+            this.#mark.set_pivot_point(0.5, 1);
         host.add_child(this.#mark);
     }
 
-    update(appWindows: Meta.Window[], g: Geometry, scaleFactor: number) {
+    update(appWindows: Meta.Window[], g: Geometry, scaleFactor: number, border: number) {
         // Shell.App's windows-changed signal need not fire when an existing
         // window becomes a transient. Watch excluded windows as well.
         const tracked = new Set(appWindows);
@@ -85,10 +89,16 @@ export class WindowIndicator {
         }
         this.#tracked = tracked;
         this.#windows = taskbarWindows(appWindows);
-        this.#dotDiameter = g.dotSize * scaleFactor;
-        this.#barLength = g.barLength * scaleFactor;
-        this.#barThickness = g.barThickness * scaleFactor;
-        this.#mark.style = `border-radius: ${Math.ceil(g.dotSize / 2)}px;`;
+        // Clutter rounds allocations to pixels. Keep the host at the
+        // reference size and transform the mark for fractional resize steps.
+        this.#scaleFactor = scaleFactor;
+        const scale = g.dotSize / WINDOW_MARK.dotSize;
+        this.#mark.set_scale(scale, scale);
+        const inset = (g.markInset + border) * scaleFactor;
+        if (isVertical(this.#side))
+            this.#mark.translation_x = this.#side === 'left' ? inset : -inset;
+        else
+            this.#mark.translation_y = -inset;
         this.syncFocus(focusedTaskbarWindow());
     }
 
@@ -102,14 +112,13 @@ export class WindowIndicator {
             this.#mark.remove_style_class_name('basedock-window-mark-active');
         }
 
-        const diameter = this.#dotDiameter;
-        const length = active ? this.#barLength : diameter;
+        const thickness = WINDOW_MARK.dotSize * this.#scaleFactor;
+        const length = active ? WINDOW_MARK.barLength * this.#scaleFactor : thickness;
         const vertical = isVertical(this.#side);
-        const thickness = active ? this.#barThickness : diameter;
-        this.#host.set_size(vertical ? diameter : length, vertical ? length : diameter);
-        this.#mark.set_size(vertical ? thickness : length, vertical ? length : thickness);
-        // Keep the gap to the tile fixed when the bar is thinner than the dot.
-        this.#mark.translation_x = this.#side === 'left' ? diameter - thickness : 0;
+        const width = vertical ? thickness : length;
+        const height = vertical ? length : thickness;
+        this.#host.set_size(width, height);
+        this.#mark.set_size(width, height);
         this.#mark.visible = this.#windows.length > 0;
     }
 }

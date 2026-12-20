@@ -6,6 +6,9 @@ export const MIN_ICON_SIZE = 16;
 export const MAX_ICON_SIZE = 64;
 export const DEFAULT_ICON_SIZE = 48;
 
+/** Window marks are drawn at this size and scaled about their outer edge. */
+export const WINDOW_MARK = {dotSize: 6, barLength: 15};
+
 /**
  * Spacing and corner radii at DEFAULT_ICON_SIZE, in logical pixels. geometryAt()
  * scales these values with the icon size. The stylesheet controls the fixed
@@ -30,8 +33,7 @@ const REFERENCE = {
     backgroundRadius: 16,
     /** Grab area on each side of a divider's line. */
     handlePadding: 4,
-    /** The running dot, and its gap to the tile. */
-    dotSize: 5,
+    ...WINDOW_MARK,
     dotGap: 4,
     /** The dot for unseen notifications, and its inset from the tile's corner. */
     notificationDotSize: 10,
@@ -39,8 +41,8 @@ const REFERENCE = {
 };
 
 export type Geometry = typeof REFERENCE & {
-    barLength: number;
-    barThickness: number;
+    /** Distance from the mark to the inside of the background's outer border. */
+    markInset: number;
     /** Extra space beyond the icon size in a tile's footprint (2T + G). */
     footprint: number;
     /** P - S: the background's padding at the dock's ends. */
@@ -48,14 +50,15 @@ export type Geometry = typeof REFERENCE & {
 };
 
 /**
- * Scale the geometry from DEFAULT_ICON_SIZE and return whole logical pixels.
+ * Scale the geometry from DEFAULT_ICON_SIZE, rounding layout to logical pixels.
  * Round two totals before solving for G and P from the rounded S and T.
  * Those totals are the extra length around each item (2S + 2T + G) and the
  * end padding (P - S). This avoids jumps when several individual lengths
  * would otherwise round up together.
  *
- * Keep inactive window dots at least 3px wide. The background padding leaves
- * room for the dot, its gap to the tile and a pixel clear of the background edge.
+ * Keep the mark and its outer inset fractional so the bar grows on every resize step.
+ * At the smallest size, half the reference thickness keeps the dot visible
+ * and leaves the bar the same proportions as at the default size.
  */
 export function geometryAt(size: number): Geometry {
     const scale = size / DEFAULT_ICON_SIZE;
@@ -65,10 +68,15 @@ export function geometryAt(size: number): Geometry {
     const tilePadding = px(T);
     const iconGrow = Math.max(1, px(2 * S + 2 * T + G) - 2 * itemMargin - 2 * tilePadding);
     const endPadding = px(P - S);
-    const indicatorSize = px(REFERENCE.dotSize, 2);
-    const dotSize = Math.max(3, indicatorSize);
-    const dotGap = px(REFERENCE.dotGap);
-    const backgroundPadding = Math.max(endPadding + itemMargin, dotSize + dotGap + 1);
+    const progress = (size - MIN_ICON_SIZE) / (DEFAULT_ICON_SIZE - MIN_ICON_SIZE);
+    const markScale = 0.5 + 0.5 * progress;
+    const dotSize = REFERENCE.dotSize * markScale;
+    // Measure from the fixed screen edge. Rounding the padding can then
+    // change the tile gap without making the mark wobble during a resize.
+    const markInset = (P - REFERENCE.dotSize - REFERENCE.dotGap) * markScale;
+    // Keep the rounded item margin in the padding to offset its subtraction
+    // from the footprint. Reserve at least 1px between the mark and tile.
+    const backgroundPadding = Math.max(endPadding + itemMargin, Math.ceil(dotSize + markInset + 1));
     const tileRadius = px(REFERENCE.tileRadius);
     return {
         itemMargin,
@@ -78,9 +86,9 @@ export function geometryAt(size: number): Geometry {
         backgroundPadding,
         handlePadding: px(REFERENCE.handlePadding),
         dotSize,
-        dotGap,
-        barLength: 3 * indicatorSize,
-        barThickness: Math.max(2, indicatorSize - 1),
+        dotGap: backgroundPadding - dotSize - markInset,
+        markInset,
+        barLength: REFERENCE.barLength * markScale,
         footprint: 2 * tilePadding + iconGrow,
         endPadding,
         backgroundRadius: px(REFERENCE.backgroundRadius),

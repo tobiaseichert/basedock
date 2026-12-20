@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {dockSizeAt, fitDock} from '../dist/geometry.js';
+import {dockGrowthCap, dockSizeAt, fitDock, geometryAt, MAX_ICON_SIZE, MIN_ICON_SIZE} from '../dist/geometry.js';
 
 const measurements = {
     alongBorder: 2,
@@ -52,4 +52,34 @@ test('the drop placeholder takes one app slot and its spacing', () => {
     assert.equal(dockSizeAt(withPlaceholder, 48).length, 490);
     assert.equal(fitDock(withoutPlaceholder).iconSize, 48);
     assert.ok(fitDock(withPlaceholder).iconSize < 48);
+});
+
+test('increasing the icon size never makes the dock thinner', () => {
+    let previous = dockSizeAt(measurements, MIN_ICON_SIZE).backgroundThickness;
+    for (let size = MIN_ICON_SIZE + 1; size <= MAX_ICON_SIZE; size++) {
+        const {backgroundThickness} = dockSizeAt(measurements, size);
+        assert.ok(backgroundThickness >= previous,
+            `${size - 1} to ${size}px icons: ${previous} to ${backgroundThickness}px dock`);
+        previous = backgroundThickness;
+    }
+});
+
+test('a tiled window with room for 44px icons lets the dock grow past 42px', () => {
+    const room = dockSizeAt(measurements, 44).backgroundThickness -
+        dockSizeAt(measurements, 42).backgroundThickness;
+    assert.equal(dockGrowthCap(measurements, 42, room), 44);
+});
+
+test('window marks grow smoothly with room for their gap and edge clearance', () => {
+    let previous = geometryAt(MIN_ICON_SIZE);
+    for (let size = MIN_ICON_SIZE + 1; size <= MAX_ICON_SIZE; size++) {
+        const g = geometryAt(size);
+        for (const key of ['dotSize', 'barLength', 'markInset']) {
+            const change = g[key] - previous[key];
+            assert.ok(change > 0 && change < 0.5, `${key} at ${size}px`);
+        }
+        assert.equal(g.barLength, g.dotSize * 2.5);
+        assert.ok(g.dotGap >= 1 && g.markInset >= 1);
+        previous = g;
+    }
 });

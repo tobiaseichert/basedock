@@ -31,8 +31,9 @@
  * 7px toward app and Trash icons to match the symbol's transparent margin. The
  * divider after Show Apps is adjusted to center its line between the drawn
  * icons. The running indicator sits 4px from the tile toward the screen edge.
- * At the reference size, an inactive app has a 5px dot. The active app
- * has a 4px-thick, 15px-long bar.
+ * At the reference size, the 6px dot extends into a 15px-long bar of
+ * the same thickness when the app is active. Both scale continuously
+ * down to half those dimensions at the smallest icon size.
  * The drag image reuses T, R and G.
  *
  * The normal palettes are translucent so the rounded blur in src/blur.ts
@@ -212,11 +213,13 @@
 
 /* Shell keeps the indicator host visible according to the app state. */
 #dash.basedock .dash-item-container .app-grid-running-dot {
+    offset-y: 0;
     background-color: transparent;
     box-shadow: none;
 }
 
 #dash.basedock .dash-item-container .basedock-window-mark {
+    border-radius: 3px;
     background-color: #a6a6a6;
     box-shadow: 0 0 2px rgba(0, 0, 0, 0.35);    /* visible on the light dock too */
 }

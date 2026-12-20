@@ -748,11 +748,11 @@ async function hover(actor) {
 function checkWindowMark(side, icon, active, [length, thickness] = []) {
     const mark = icon?._dot.get_first_child();
     const vertical = side !== 'bottom';
-    const short = mark?.[vertical ? 'width' : 'height'];
-    const long = mark?.[vertical ? 'height' : 'width'];
     const color = mark?.get_theme_node().get_background_color();
     const {origin: tile, size: tileSize} = icon.icon.get_transformed_extents();
     const {origin: dot, size: dotSize} = mark.get_transformed_extents();
+    const short = vertical ? dotSize.width : dotSize.height;
+    const long = vertical ? dotSize.height : dotSize.width;
     let gap = dot.y - tile.y - tileSize.height;
     if (vertical)
         gap = side === 'left' ? tile.x - dot.x - dotSize.width : dot.x - tile.x - tileSize.width;
@@ -760,16 +760,17 @@ function checkWindowMark(side, icon, active, [length, thickness] = []) {
         : dot.x + dotSize.width / 2 - tile.x - tileSize.width / 2;
     const shade = active ? 255 : 166;
     const {iconSize} = ourDash();
-    const {dotSize: diameter, dotGap, barLength, barThickness} = geometryAt(iconSize);
+    const {dotSize: diameter, dotGap, barLength} = geometryAt(iconSize);
     length ??= active ? barLength : diameter;
-    thickness ??= active ? barThickness : diameter;
+    thickness ??= diameter;
     const shape = active ? 'short white bar' : 'gray dot';
     check(`${side}: ${shape} at icon size ${iconSize}`,
-        mark?.mapped && long === length && short === thickness && color?.red === shade &&
+        mark?.mapped && Math.abs(long - length) < 0.01 && Math.abs(short - thickness) < 0.01 &&
+        color?.red === shade &&
         color.green === shade && color.blue === shade &&
         icon.has_style_class_name('basedock-window-active') === active &&
         Math.abs(gap - dotGap) <= 1 && Math.abs(center) <= 1,
-        `mark=${mark?.width}x${mark?.height} color=${color?.to_string()} gap=${gap} center=${center}`);
+        `mark=${dotSize.width}x${dotSize.height} color=${color?.to_string()} gap=${gap} center=${center}`);
 }
 
 async function testWindowPreviews(window) {
@@ -790,7 +791,7 @@ async function testWindowPreviews(window) {
             await moveAway();
             window.minimize();
             await settle();
-            checkWindowMark(side, icon(), false);
+            checkWindowMark(side, icon(), false, [6, 6]);
             settings().set_int('icon-size', 16);
             await settle();
             check(`${side}: dock reaches its minimum icon size`, ourDash().iconSize === 16);
@@ -799,10 +800,10 @@ async function testWindowPreviews(window) {
             await dragActorBy(icon(), 0, 0);
             check(`${side}: clicking a minimized app restores its window`,
                 !window.minimized && global.display.focus_window === window);
-            checkWindowMark(side, icon(), true, [6, 2]);
+            checkWindowMark(side, icon(), true, [7.5, 3]);
             settings().set_int('icon-size', preferredSize);
             await settle();
-            checkWindowMark(side, icon(), true);
+            checkWindowMark(side, icon(), true, [15, 6]);
 
             await moveAway();
             await hover(icon().icon);
@@ -1300,11 +1301,19 @@ async function testResize() {
     const {scaleFactor} = St.ThemeContext.get_for_stage(global.stage);
     const handle = dash._trashHandle.actor;
     const width = () => dash._background.get_transformed_extents().size.width;
+    const mark = appItems().find(item => item.child._dot.visible).child._dot.get_first_child();
     const frames = [];
-    const frameId = global.stage.connect('after-paint', () => frames.push({
-        size: dash.iconSize,
-        widths: appItems().map(item => Math.round(item.child._delegate.icon.icon.width)),
-    }));
+    const frameId = global.stage.connect('after-paint', () => {
+        const {origin, size} = mark.get_transformed_extents();
+        const bg = backgroundBox();
+        frames.push({
+            dockHeight: bg.height,
+            thickness: size.height,
+            inset: bg.y + bg.height - origin.y - size.height,
+            size: dash.iconSize,
+            widths: appItems().map(item => Math.round(item.child._delegate.icon.icon.width)),
+        });
+    });
     const [hx, hy] = handle.get_transformed_position();
     const px = Math.round(hx + handle.width / 2), py = Math.round(hy + handle.height / 2);
     const pointer = await sharedPointer();
@@ -1322,9 +1331,18 @@ async function testResize() {
     const lagging = frames.filter(f => f.widths.some(w => w !== (f.size + iconGrow(f.size)) * scaleFactor));
     check('resize: icons take each new size in the same frame',
         frames.length > 2 && lagging.length === 0, `${frames.length} frames, lagging=${JSON.stringify(lagging.slice(0, 2))}`);
+    check('resize: the running mark scales and stays aligned with each frame',
+        frames.every(f => {
+            const g = geometryAt(f.size);
+            return Math.abs(f.thickness - g.dotSize * scaleFactor) < 0.01 &&
+                Math.abs(f.inset - g.markInset * scaleFactor) < 0.01;
+        }));
     check('resize: dragging, one icon size per pixel',
         steps.every((step, k) => step.size === 40 + k + 1),
         steps.map(step => step.size).join(' '));
+    check('resize: the dock never gets thinner as icons grow past 43px',
+        frames.every((frame, i) => i === 0 || frame.dockHeight >= frames[i - 1].dockHeight),
+        frames.map(f => `${f.size}px: ${f.dockHeight}`).join(', '));
     const growth = steps.map((step, k) => step.width - (k ? steps[k - 1].width : 0));
     check('resize: dragging, the dock grows with every pixel',
         Math.min(...growth) > 0, growth.map(g => g.toFixed(1)).join(' '));
@@ -2120,11 +2138,11 @@ async function checkSideLayout(side) {
     const appIcon = appItems().map(i => i.child).find(c => c._dot.visible);
     if (appIcon) {
         const [tx, ty] = appIcon.icon.get_transformed_position();
-        const [dx, dy] = appIcon._dot.get_transformed_position();
+        const {origin, size} = appIcon._dot.get_first_child().get_transformed_extents();
         const gap = Math.round(side === 'left'
-            ? tx - (dx + appIcon._dot.width)
-            : dx - (tx + appIcon.icon.width));
-        const offCenter = Math.round(dy + appIcon._dot.height / 2 - (ty + appIcon.icon.height / 2));
+            ? tx - (origin.x + size.width)
+            : origin.x - (tx + appIcon.icon.width));
+        const offCenter = Math.round(origin.y + size.height / 2 - (ty + appIcon.icon.height / 2));
         check(`${side}: running dot 4px from the tile toward the screen edge, centered`,
             gap === 4 && Math.abs(offCenter) <= 1, `gap=${gap} off center=${offCenter}`);
     } else {
