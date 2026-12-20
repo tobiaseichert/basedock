@@ -732,116 +732,87 @@ export const BasedockDash = GObject.registerClass({
     }
 
     /**
-     * Adapt stock drag-over handling from dash.js. Give the placeholder a full
-     * item slot, including its margins, and count it during fitting so the
-     * dock makes room before the drop. Use vertical coordinates in a column.
-     *
-     * A favorite dropped back into its own slot is accepted by GNOME. Return
-     * the matching drop feedback even when the stock implementation removes
-     * the placeholder and reports CONTINUE or NO_DROP.
+     * Adapt handleDragOver() from js/ui/dash.js for both axes. The two
+     * slots adjacent to the source favorite leave it in place. Shell accepts
+     * that drop, so keep MOVE_DROP feedback even without a placeholder.
      */
     override handleDragOver(...args: Parameters<Dash['handleDragOver']>) {
-        const hadPlaceholder = !!this._dragPlaceholder;
         const [source, , x, y] = args;
-        const result = this._vertical
-            ? this.#dragOverColumn(source, y)
-            : super.handleDragOver(...args);
+        const app = Dash.getAppFromSource(source);
+        if (!app || app.is_window_backed() ||
+            !global.settings.is_writable('favorite-apps'))
+            return DND.DragMotionResult.NO_DROP;
+
+        const favorites = AppFavorites.getAppFavorites().getFavorites();
+        const favPos = favorites.indexOf(app);
+        // Private Dash state (js/ui/dash.js).
+        const stock = this as unknown as {
+            _emptyDropTarget: unknown,
+            _animatingPlaceholdersCount: number,
+        };
+        const pos = stock._emptyDropTarget ? 0
+            : this.#slotAt(this._vertical ? y : x, favorites.length);
+        const ownSlot = favPos !== -1 && (pos === favPos || pos === favPos + 1);
+        const hadPlaceholder = !!this._dragPlaceholder;
+        if (pos !== this._dragPlaceholderPos && stock._animatingPlaceholdersCount === 0) {
+            if (ownSlot)
+                this._clearDragPlaceholder();
+            else
+                this.#placePlaceholder(pos);
+        }
+
+        // Give the placeholder a full slot as the dock resizes to fit it.
         const placeholder = this._dragPlaceholder?.child;
         if (this._vertical)
             placeholder?.set_height(this.#slotLength());
         else
             placeholder?.set_width(this.#slotLength());
-        if (!!this._dragPlaceholder !== hadPlaceholder)
+        if (!hadPlaceholder && this._dragPlaceholder)
             this._adjustIconSize();
-        if (result !== DND.DragMotionResult.MOVE_DROP && this.#overOwnSlot(source, x, y))
-            return DND.DragMotionResult.MOVE_DROP;
-        return result;
-    }
-
-    /**
-     * Find the slot at `pos` along the apps box, following handleDragOver() in
-     * dash.js. Divide the length evenly among the items after accounting for
-     * the placeholder and separator. Return null while the box has no length.
-     */
-    #slotAt(pos: number): number | null {
-        const lengthOf = (actor: Clutter.Actor) => this._vertical ? actor.height : actor.width;
-        let count = this._box.get_n_children();
-        let length = lengthOf(this._box);
-        for (const actor of [this._dragPlaceholder, this._separator]) {
-            if (actor) {
-                length -= lengthOf(actor);
-                count--;
-            }
-        }
-        if (length <= 0)
-            return null;
-        const slot = Math.floor(pos * count / length);
-        return !this._vertical && this.text_direction === Clutter.TextDirection.RTL
-            ? count - slot : slot;
-    }
-
-    /**
-     * Apply the stock favorite insertion rules from handleDragOver() in
-     * dash.js using y coordinates. A placeholder can go between favorites or
-     * after the last one. The slots immediately before and after the dragged
-     * favorite count as its current position. Build the placeholder from a
-     * .placeholder bin because dash.js keeps DragPlaceholderItem private.
-     */
-    #dragOverColumn(source: Parameters<Dash['handleDragOver']>[0], y: number): DND.DragMotionResult {
-        const app = Dash.getAppFromSource(source);
-        if (!app || app.is_window_backed() ||
-            !global.settings.is_writable('favorite-apps'))
-            return DND.DragMotionResult.NO_DROP;
-        const favorites = AppFavorites.getAppFavorites().getFavorites();
-        const favPos = favorites.indexOf(app);
-        // Private Dash state (dash.js).
-        const stock = this as unknown as {
-            _emptyDropTarget: unknown,
-            _animatingPlaceholdersCount: number,
-        };
-        const pos = Math.min(stock._emptyDropTarget ? 0 : this.#slotAt(y) ?? 0,
-            favorites.length);
-
-        if (pos !== this._dragPlaceholderPos && stock._animatingPlaceholdersCount === 0) {
-            this._dragPlaceholderPos = pos;
-            if (favPos !== -1 && (pos === favPos || pos === favPos + 1)) {
-                this._clearDragPlaceholder();
-                return DND.DragMotionResult.CONTINUE;
-            }
-            // Animate the first placeholder in. Replace it immediately when
-            // it moves to another slot.
-            const fadeIn = !this._dragPlaceholder;
-            this._dragPlaceholder?.destroy();
-            const placeholder = new DashItemContainer();
-            placeholder.setChild(new St.Bin({style_class: 'placeholder'}));
-            placeholder.child.set_width(this.iconSize);
-            this._turnItem(placeholder);
-            this._box.insert_child_at_index(placeholder, pos);
-            placeholder.show(fadeIn);
-            this._dragPlaceholder = placeholder;
-        }
-        return this._dragPlaceholder
+        return ownSlot || this._dragPlaceholder
             ? DND.DragMotionResult.MOVE_DROP : DND.DragMotionResult.NO_DROP;
     }
 
     /**
-     * Check whether the pointer is immediately before or after the dragged
-     * favorite. Both positions count as dropping it back into its own slot.
+     * Shell's proportional slot calculation in js/ui/dash.js only reaches
+     * the final slot beyond the last favorite, which can be outside the
+     * apps box. Let the trailing half of that favorite target the end too.
      */
-    #overOwnSlot(source: Parameters<Dash['handleDragOver']>[0], x: number, y: number): boolean {
-        const app = Dash.getAppFromSource(source);
-        if (!app || app.is_window_backed() ||
-            !global.settings.is_writable('favorite-apps'))
-            return false;
-        const favorites = AppFavorites.getAppFavorites().getFavorites();
-        const favPos = favorites.indexOf(app);
-        if (favPos === -1)
-            return false;
-        const slot = this.#slotAt(this._vertical ? y : x);
-        if (slot === null)
-            return false;
-        const pos = Math.min(slot, favorites.length);
-        return pos === favPos || pos === favPos + 1;
+    #slotAt(pos: number, nFavorites: number): number {
+        const lengthOf = (actor: Clutter.Actor) => this._vertical ? actor.height : actor.width;
+        const boxLength = lengthOf(this._box);
+        if (!this._vertical && this.text_direction === Clutter.TextDirection.RTL)
+            pos = boxLength - pos;
+        const gap = this._dragPlaceholder ? lengthOf(this._dragPlaceholder) : 0;
+        const length = boxLength - gap - (this._separator ? lengthOf(this._separator) : 0);
+        const count = this._box.get_n_children() -
+            (this._dragPlaceholder ? 1 : 0) - (this._separator ? 1 : 0);
+        if (length <= 0 || count <= 0)
+            return 0;
+
+        // The centered box grows by half the placeholder on each side.
+        // Keep the end target stationary while that gap opens.
+        const slot = length / count;
+        if (pos - gap / 2 > (nFavorites - 0.5) * slot)
+            return nFavorites;
+        return Math.min(Math.floor(pos / slot), nFavorites);
+    }
+
+    /**
+     * js/ui/dash.js keeps DragPlaceholderItem private. Build the same bin,
+     * animating it only when it first appears.
+     */
+    #placePlaceholder(pos: number) {
+        const fadeIn = !this._dragPlaceholder;
+        this._dragPlaceholder?.destroy();
+        const placeholder = new DashItemContainer();
+        placeholder.setChild(new St.Bin({style_class: 'placeholder'}));
+        placeholder.child.set_size(this.iconSize, this.iconSize / 2);
+        this._turnItem(placeholder);
+        this._box.insert_child_at_index(placeholder, pos);
+        placeholder.show(fadeIn);
+        this._dragPlaceholder = placeholder;
+        this._dragPlaceholderPos = pos;
     }
 
     /**

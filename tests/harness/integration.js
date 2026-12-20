@@ -2380,6 +2380,30 @@ async function checkSideOverview(side, bottomDots) {
     await settle();
 }
 
+/** Drag the penultimate favorite onto the trailing half of the last one. */
+async function checkMoveToEnd(side) {
+    const favorites = AppFavorites.getAppFavorites();
+    const before = favorites.getFavorites();
+    const items = appItems();
+    const source = items[before.length - 2];
+    const last = items[before.length - 1];
+    const vertical = side !== 'bottom';
+    const axis = vertical ? 1 : 0;
+    const distance = last.get_transformed_position()[axis] -
+        source.get_transformed_position()[axis] + last.get_transformed_size()[axis] / 4;
+    await dragActorBy(source, vertical ? 0 : distance, vertical ? distance : 0);
+
+    const expected = [...before.slice(0, -2), before.at(-1), before.at(-2)];
+    const pinned = favorites.getFavorites();
+    const shown = appItems().map(item => item.child._delegate.app);
+    check(`${side}: a favorite can move one slot to the end`,
+        pinned.length === expected.length &&
+        expected.every((app, i) => pinned[i] === app && shown[i] === app),
+        pinned.map(app => app.get_id()).join(', '));
+    favorites.moveFavoriteToPos(before.at(-2).get_id(), before.length - 2);
+    await settle();
+}
+
 /** Pin a running app just before the last favorite, leaving another app unpinned. */
 async function checkPinRunning(side) {
     const dash = ourDash();
@@ -2530,6 +2554,7 @@ async function testSides(window) {
         await checkSideOverview(side, bottomDots);
         await checkSideReorder(side);
         await checkPinRunning(side);
+        await checkMoveToEnd(side);
     }
 
     settings().set_string('position', 'bottom');
@@ -2789,6 +2814,7 @@ async function main() {
     await testDragBackToOwnSlot();
     await testOneStepRight();
     await checkPinRunning('bottom');
+    await checkMoveToEnd('bottom');
 
     // Show Apps behaves as a toggle that returns to the desktop.
     await clickShowApps({name: 'desktop → app grid', overview: true, appGrid: true});
