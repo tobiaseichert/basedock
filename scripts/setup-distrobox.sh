@@ -29,8 +29,9 @@ in_box() { distrobox enter -n "$BASEDOCK_DISTROBOX" -- "$@"; }
 #   with GTK 4 for the test window
 # mutter-devkit: the window of `npm run nested`
 # nodejs, npm: tsc and ESLint
+# gettext: xgettext for npm run pot, msgfmt for packaging
 # ImageMagick: contact sheets of `npm run capture` and style-variants
-packages=(gnome-shell mutter-devkit dbus-daemon gtk4 glib2 nodejs nodejs-npm ImageMagick procps-ng zip)
+packages=(gnome-shell mutter-devkit dbus-daemon gtk4 glib2 gettext nodejs nodejs-npm ImageMagick procps-ng zip)
 # Container-incompatible package scriptlets can make dnf report failure after
 # installing every requested package. Check the installed packages before
 # treating setup as failed.
@@ -42,5 +43,5 @@ for bin in node npm npx; do
 done
 
 # Dependencies for the build. lint/ installs its own on first `npm run lint`.
-in_box bash -c "cd '$BASEDOCK_ROOT' && npm ci --no-audit --no-fund"
+in_box bash -c 'cd -- "$1" && npm ci --no-audit --no-fund' bash "$BASEDOCK_ROOT"
 echo "Ready: run npm commands as usual, e.g. npm run check"

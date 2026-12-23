@@ -118,7 +118,8 @@ cd basedock
   below run inside the container. Run the setup script again or use
   `npm run setup:distrobox` to refresh it.
 - **Other setups.** Install Node.js with npm, GNOME Shell 51 and its tools
-  (`gnome-extensions` and `glib-compile-schemas`), then run `npm ci`. The
+  (`gnome-extensions` and `glib-compile-schemas`), then run `npm ci`. Install
+  GNU gettext for packaging translations and updating the template. The
   integration test also uses D-Bus, GJS and GTK 4. A nested window needs
   `mutter-devkit`.
 
