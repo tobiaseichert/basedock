@@ -27,7 +27,7 @@ import {ResizeDrag, ResizeHandle, type ResizeTarget} from './resize.js';
 import {isVertical, orientationOf, stSide, type DockSide} from './side.js';
 import {ChildSlider} from './slide.js';
 import {TrashIcon} from './trash.js';
-import {focusedTaskbarWindow, taskbarWindows, WindowIndicator} from './windowIndicator.js';
+import {focusedTaskbarWindow, WindowIndicator} from './windowIndicator.js';
 import {WindowPreviews} from './windowPreviews.js';
 
 // A position change rebuilds the dash with the same settings object. Reuse
@@ -556,8 +556,7 @@ export const BasedockDash = GObject.registerClass({
         const border = this._background.get_stage()
             ? this._background.get_theme_node().get_border_width(stSide(this._side)) / scaleFactor
             : 0;
-        this._windowIndicators.get(appIcon)!
-            .update(appIcon.app.get_windows(), g, scaleFactor, border);
+        this._windowIndicators.get(appIcon)!.style(g, scaleFactor, border);
         // AppIcon in js/ui/appDisplay.js anchors the host at the bottom.
         // On side docks, account for Clutter swapping START and END in RTL.
         if (!this._vertical)
@@ -717,15 +716,16 @@ export const BasedockDash = GObject.registerClass({
         // The preview takes its place when the app has a taskbar window.
         const showLabel = item.showLabel.bind(item);
         item.showLabel = () => {
-            if (taskbarWindows(app.get_windows()).length === 0)
+            if (!app.get_windows().some(window => !window.skip_taskbar))
                 showLabel();
         };
         const refreshWindows = () => {
-            this.#styleRunningIndicator(appIcon, geometryAt(this.iconSize));
+            indicator.updateWindows(app.get_windows());
             this._windowPreviews.refresh(appIcon);
         };
-        this._windowIndicators.set(appIcon,
-            new WindowIndicator(appIcon, appIcon._dot, this._side, refreshWindows));
+        const indicator = new WindowIndicator(appIcon, appIcon._dot, this._side, refreshWindows);
+        this._windowIndicators.set(appIcon, indicator);
+        indicator.updateWindows(app.get_windows());
         this._notificationDots.set(appIcon, new NotificationDot(appIcon));
         this.#syncNotificationDot(appIcon);
         this._styleAppIcon(appIcon, geometryAt(this.iconSize));
@@ -981,8 +981,10 @@ export const BasedockDash = GObject.registerClass({
     #runningToShow(running: Shell.App[]): Shell.App[] {
         const now = GLib.get_monotonic_time() / 1000;
         return running.filter(app => {
+            if (!app.is_window_backed())
+                return true;
             const windows = app.get_windows();
-            if (!app.is_window_backed() || windows.length === 0)
+            if (windows.length === 0)
                 return true;
             const opened = Math.min(...windows
                 .map(window => this._windowsSince.get(window) ?? -Infinity));

@@ -1304,6 +1304,28 @@ async function checkResizeOutsideGrip(grip, dy) {
 const iconGrow = size => geometryAt(size).iconGrow;
 const tileSize = size => size + geometryAt(size).footprint;
 
+function countResizeQueries() {
+    const dash = ourDash();
+    const app = appItems()[0].child.app;
+    const getWindows = app.get_windows;
+    const descriptor = Object.getOwnPropertyDescriptor(app, 'get_windows');
+    let calls = 0;
+    app.get_windows = () => {
+        calls++;
+        return getWindows.call(app);
+    };
+    try {
+        for (let i = 0; i < 10; i++)
+            dash._applyGeometry();
+    } finally {
+        if (descriptor)
+            Object.defineProperty(app, 'get_windows', descriptor);
+        else
+            delete app.get_windows;
+    }
+    return calls;
+}
+
 /** Dynamic sizing: the icon-size setting and the dividers as resize handles. */
 async function testResize() {
     const dash = ourDash();
@@ -1318,6 +1340,7 @@ async function testResize() {
     const installedIcons = () => appItems()
         .filter(i => !i.child.app.is_window_backed())
         .map(i => i.child._delegate.icon.icon);
+    check('resize tracking: geometry updates reuse window state', countResizeQueries() === 0);
     const iconsBefore = installedIcons();
     const m = Main.layoutManager.primaryMonitor;
     const container = dockContainer();

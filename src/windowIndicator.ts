@@ -58,7 +58,7 @@ export class WindowIndicator {
     readonly #side: DockSide;
     readonly #refresh: () => void;
     #tracked = new Set<Meta.Window>();
-    #windows: Meta.Window[] = [];
+    #active = false;
     #scaleFactor = 1;
 
     constructor(icon: St.Widget, host: St.Widget, side: DockSide, refresh: () => void) {
@@ -75,7 +75,7 @@ export class WindowIndicator {
         host.add_child(this.#mark);
     }
 
-    update(appWindows: Meta.Window[], g: Geometry, scaleFactor: number, border: number) {
+    updateWindows(appWindows: Meta.Window[]) {
         // Shell.App's windows-changed signal need not fire when an existing
         // window becomes a transient. Watch excluded windows as well.
         const tracked = new Set(appWindows);
@@ -88,10 +88,17 @@ export class WindowIndicator {
                 window.connectObject('notify::skip-taskbar', this.#refresh, this.#host);
         }
         this.#tracked = tracked;
-        this.#windows = taskbarWindows(appWindows);
+        this.#mark.visible = appWindows.some(window => !window.skip_taskbar);
+        this.syncFocus(focusedTaskbarWindow());
+    }
+
+    style(g: Geometry, scaleFactor: number, border: number) {
         // Clutter rounds allocations to pixels. Keep the host at the
         // reference size and transform the mark for fractional resize steps.
-        this.#scaleFactor = scaleFactor;
+        if (this.#scaleFactor !== scaleFactor) {
+            this.#scaleFactor = scaleFactor;
+            this.#syncSize();
+        }
         const scale = g.dotSize / WINDOW_MARK.dotSize;
         this.#mark.set_scale(scale, scale);
         const inset = (g.markInset + border) * scaleFactor;
@@ -99,12 +106,12 @@ export class WindowIndicator {
             this.#mark.translation_x = this.#side === 'left' ? inset : -inset;
         else
             this.#mark.translation_y = -inset;
-        this.syncFocus(focusedTaskbarWindow());
     }
 
     syncFocus(focused: Meta.Window | null) {
-        const active = focused !== null && this.#windows.includes(focused);
-        if (active) {
+        // focusedTaskbarWindow() has already resolved skipped transients.
+        this.#active = focused !== null && this.#tracked.has(focused);
+        if (this.#active) {
             this.#icon.add_style_class_name('basedock-window-active');
             this.#mark.add_style_class_name('basedock-window-mark-active');
         } else {
@@ -112,13 +119,16 @@ export class WindowIndicator {
             this.#mark.remove_style_class_name('basedock-window-mark-active');
         }
 
+        this.#syncSize();
+    }
+
+    #syncSize() {
         const thickness = WINDOW_MARK.dotSize * this.#scaleFactor;
-        const length = active ? WINDOW_MARK.barLength * this.#scaleFactor : thickness;
+        const length = this.#active ? WINDOW_MARK.barLength * this.#scaleFactor : thickness;
         const vertical = isVertical(this.#side);
         const width = vertical ? thickness : length;
         const height = vertical ? length : thickness;
         this.#host.set_size(width, height);
         this.#mark.set_size(width, height);
-        this.#mark.visible = this.#windows.length > 0;
     }
 }
