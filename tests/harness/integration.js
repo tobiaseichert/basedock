@@ -2073,6 +2073,82 @@ async function testKeyboardMenu() {
     await settle();
 }
 
+// Simulate policy changes on the dock's own settings in the private Shell.
+async function checkLockedSettings(side) {
+    const dash = ourDash();
+    const config = dash._settings;
+    const start = dash.iconSize;
+    const preferred = config.get_int('icon-size');
+    const before = dockFrame();
+    const grips = [dash._edgeGrip, dash._showAppsHandle.actor, dash._trashHandle.actor];
+    if (dash._separatorHandle)
+        grips.push(dash._separatorHandle.actor);
+    let writable = true;
+    const setWritable = value => {
+        writable = value;
+        config.emit('writable-changed::icon-size', 'icon-size');
+    };
+    let writes = 0;
+    try {
+        config.is_writable = () => writable;
+        config.set_int = () => {
+            writes++;
+            return false;
+        };
+        dash.beginResize(0, 0);
+        dash.previewResize(-5);
+        await once(global.stage, 'after-paint');
+        check(`${side}: resize preview applies before lock`, dash.iconSize === start - 5);
+        setWritable(false);
+        dash.commitResize(-5);
+        dash.beginResize(0, 0);
+        dash.commitResize(-8);
+        check(`${side}: locked size cancels the drag and disables the grips`,
+            grips.every(actor => !actor.reactive) && !dash._drag && writes === 0 &&
+            dash.iconSize === start && dash._preferredIconSize === preferred);
+        setWritable(true);
+        dash.beginResize(0, 0);
+        dash.commitResize(-4);
+        check(`${side}: rejected resize restores the saved size after unlocking`,
+            grips.every(actor => actor.reactive) && writes === 1 && dash.iconSize === start &&
+            dash._preferredIconSize === preferred && config.get_int('icon-size') === preferred);
+    } finally {
+        delete config.is_writable;
+        delete config.set_int;
+        config.emit('writable-changed::icon-size', 'icon-size');
+    }
+    await once(global.stage, 'after-paint');
+    check(`${side}: rejected resize restores the original dock bounds`, dockFrame() === before);
+}
+
+function checkLockedMenu() {
+    // Use a separate menu so a position notification cannot rebuild the dock.
+    const config = settings();
+    let locked = 'style';
+    config.is_writable = key => key !== locked;
+    const source = ourDash().showAppsButton;
+    const menu = new DockMenu(config, ourDash(), 'bottom', source, () => false);
+    try {
+        const popup = Main.uiGroup.get_children().filter(a =>
+            a.has_style_class_name?.('basedock-menu')).at(-1)._delegate;
+        const items = popup._getMenuItems().filter(i => i instanceof PopupMenu.PopupMenuItem);
+        const sensitive = (choices, expected) => choices.length === 3 &&
+            choices.every(i => i.reactive === expected && i.can_focus === expected);
+        const style = items.slice(0, 3);
+        const position = items.slice(3);
+        check('locked style disables only style choices',
+            sensitive(style, false) && sensitive(position, true));
+        locked = 'position';
+        for (const key of ['style', 'position'])
+            config.emit(`writable-changed::${key}`, key);
+        check('locked position disables only position choices',
+            sensitive(style, true) && sensitive(position, false));
+    } finally {
+        menu.destroy();
+        delete config.is_writable;
+    }
+}
+
 /**
  * Right-click a dock area outside the app items. Verify that its menu opens
  * above the pointer and can set the style.
@@ -2662,6 +2738,7 @@ async function testSides(window) {
         await checkSideLayout(side);
         await checkSideMenus(side);
         await checkSideResize(side);
+        await checkLockedSettings(side);
         await checkSideWindows(window, side);
         await checkSideOverview(side, bottomDots);
         await checkSideReorder(side);
@@ -3045,6 +3122,8 @@ async function main() {
     await testDockMenu();
     await testTrash();
     await testResize();
+    checkLockedMenu();
+    await checkLockedSettings('bottom');
     await checkEdgeGrip();
     await checkFillsScreen(28);
     await testSeparatorHandle();

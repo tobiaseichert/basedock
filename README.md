@@ -89,6 +89,9 @@ Motion**, the dock fades in place during show and hide animations.
 | `style` | `system` | `system`, `light`, `dark` |
 | `icon-size` | `48` | Preferred size in logical pixels, from `16` to `64` |
 
+If an administrator locks a setting, its menu choices or resize grips become
+inactive. The dock still shrinks automatically to fit the available space.
+
 For a standard per-user installation, point `gsettings` to the extension's
 schema directory. For example, to select the dark style:
 

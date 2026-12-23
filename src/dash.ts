@@ -1018,6 +1018,7 @@ export const BasedockDash = GObject.registerClass({
         separator.destroy();
         this._separator = handle.actor;
         this._separatorHandle = handle;
+        this.#syncResizeHandles();
         handle.actor.connect('destroy', () => {
             if (this._separatorHandle === handle)
                 this._separatorHandle = null;
@@ -1169,9 +1170,23 @@ export const BasedockDash = GObject.registerClass({
      */
     attachSettings(settings: Gio.Settings) {
         this._settings = settings;
-        settings.connectObject('changed::icon-size', () => this._applyIconSizeSetting(), this);
+        settings.connectObject(
+            'changed::icon-size', () => this._applyIconSizeSetting(),
+            'writable-changed::icon-size', () => this.#syncResizeHandles(), this);
         this.connect('destroy', () => settings.disconnectObject(this));
+        this.#syncResizeHandles();
         this._applyIconSizeSetting();
+    }
+
+    #syncResizeHandles() {
+        const writable = this._settings?.is_writable('icon-size') ?? true;
+        if (!writable && this._drag)
+            this.commitResize(0);
+        this._edgeGrip.reactive = writable;
+        for (const handle of [this._showAppsHandle, this._trashHandle, this._separatorHandle]) {
+            if (handle)
+                handle.actor.reactive = writable;
+        }
     }
 
     /**
@@ -1254,6 +1269,8 @@ export const BasedockDash = GObject.registerClass({
      * a tiled window is measured from the dock's initial edge.
      */
     beginResize(_x: number, _y: number) {
+        if (!this._edgeGrip.reactive)
+            return;
         this.dismissWindowPreviews();
         this._sizeTimeline?.stop();
         this._sizeTimeline = null;
@@ -1298,9 +1315,17 @@ export const BasedockDash = GObject.registerClass({
             this.#fit(true);
             return;
         }
+        // Set the target before set_int() emits changed synchronously.
+        // On rejection keep the effective preference, including any tile cap.
+        const preferred = this._preferredIconSize;
         this._preferredIconSize = this._targetIconSize = drag.size;
         this.#setIconSize(drag.size);
-        this._settings?.set_int('icon-size', drag.size);
+        if (this._settings && !this._settings.set_int('icon-size', drag.size)) {
+            this._preferredIconSize = preferred;
+            this._targetIconSize = drag.start;
+            this.#setIconSize(drag.start);
+            this.#fit(true);
+        }
     }
 
     /**

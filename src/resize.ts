@@ -52,6 +52,11 @@ export class ResizeDrag {
         this.#gesture.connect('end', () => this.#onEnd());
         this.#gesture.connect('cancel', () => this.#onEnd());
         actor.add_action(this.#gesture);
+        // A policy change can disable the grip while it owns a grab.
+        actor.connect('notify::reactive', () => {
+            if (!actor.reactive)
+                this.#onEnd();
+        });
         actor.connect('notify::mapped', () => {
             if (!actor.mapped)
                 this.#onEnd();

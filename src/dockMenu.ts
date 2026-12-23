@@ -93,8 +93,9 @@ export class DockMenu {
                     items.set(value, item);
                 }
                 this.#items.set(key, items);
-                settings.connectObject(`changed::${key}`, () => this.#syncOrnaments(key), this);
-                this.#syncOrnaments(key);
+                const sync = () => this.#syncSection(key);
+                settings.connectObject(`changed::${key}`, sync, `writable-changed::${key}`, sync, this);
+                sync();
             }
             Main.uiGroup.add_child(this.#menu.actor);
             this.#menu.actor.hide();
@@ -153,10 +154,12 @@ export class DockMenu {
         }
     }
 
-    /** Put the dot on the item for `key`'s current value, and only there. */
-    #syncOrnaments(key: string) {
+    /** Mark the current value even when policy locks the section. */
+    #syncSection(key: string) {
         const current = this.#settings.get_string(key);
+        const writable = this.#settings.is_writable(key);
         for (const [value, item] of this.#items.get(key) ?? []) {
+            item.setSensitive(writable);
             item.setOrnament(value === current
                 ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NO_DOT);
         }
