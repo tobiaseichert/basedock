@@ -2789,6 +2789,23 @@ async function checkMinimizeTarget(name, window) {
     await settle();
 }
 
+// Hide toward a maximized desktop and rebuild before the first paint.
+// The runner also checks for St criticals from allocating detached chrome.
+async function checkHideTeardown() {
+    for (const side of ['left', 'right', 'bottom']) {
+        await showOverview();
+        const old = dockContainer();
+        let destroyed = false;
+        old.connect('destroy', () => (destroyed = true));
+        const hidden = once(Main.overview, 'hidden');
+        Main.overview.hide();
+        settings().set_string('position', side);
+        await hidden;
+        check(`${side}: outgoing container destroyed during overview exit`,
+            destroyed && ourDash()?._side === side);
+    }
+}
+
 async function checkInterruptedLanding(side) {
     const dash = ourDash();
     // DND hands acceptDrop() a mapped, allocated image in stage coordinates.
@@ -3043,6 +3060,7 @@ async function main() {
     window.maximize();
     await settle();
     checkDock('maximized again', 'hidden');
+    await checkHideTeardown();
 
     await showOverview();
     checkDock('overview with a maximized window', 'shown', {inOverview: true});

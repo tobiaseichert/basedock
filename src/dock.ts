@@ -533,6 +533,14 @@ export class Dock {
         // This also rolls back a failed constructor. Keep the dash mapped
         // until its animations have been stopped by its destroy handler.
         for (const cleanup of [
+            // Hiding fixes the strip's thickness. Shell's uiGroup uses
+            // set_no_layout(true) (layout.js), so Clutter may still have
+            // the strip itself queued for allocation. Let get_allocation_box()
+            // flush that request while it is on stage (clutter-actor.c).
+            () => {
+                if (this.#hidden && this.#container?.get_stage())
+                    this.#container.get_allocation_box();
+            },
             () => this.#menu?.destroy(),
             () => this.#style?.destroy(),
             () => this.#blur?.destroy(),
