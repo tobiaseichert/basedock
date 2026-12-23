@@ -126,7 +126,7 @@ cd basedock
 
 | Command | Result |
 | --- | --- |
-| `npm run check` | Typechecks, lints, checks session isolation and geometry, and runs the headless integration suite. Allow about four minutes. |
+| `npm run check` | Typechecks, lints, checks session isolation, build failures and geometry, and runs the headless integration suite. Allow about four minutes. |
 | `npm run typecheck` | Checks TypeScript in `src/`. |
 | `npm run lint` | Checks source and test style. Use `npm run lint -- --fix` for automatic fixes. |
 | `npm run test:geometry` | Checks dock sizing and overflow without starting GNOME Shell. |
@@ -207,7 +207,7 @@ starting points for common extension tasks.
 | [`stylesheet.css`](stylesheet.css) | St overrides and geometry rules shared with `src/geometry.ts` and `src/dash.ts`. |
 | [`metadata.json`](metadata.json), [`schemas/`](schemas/), [`po/`](po/), [`icons/`](icons/) | Extension identity, settings, translations and the Show Apps symbol. |
 | [`scripts/`](scripts/), [`lint/`](lint/) | Build, packaging, development environment and lint configuration. |
-| [`tests/`](tests/) | Isolated Shell runners and harnesses for behavior, animation and style. |
+| [`tests/`](tests/) | Build and isolation checks, plus Shell runners and harnesses for behavior, animation and style. |
 | [`docs/`](docs/), [`AGENTS.md`](AGENTS.md) | README assets and contributor conventions. |
 
 ## How it was made

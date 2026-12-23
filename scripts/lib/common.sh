@@ -15,12 +15,13 @@ export BASEDOCK_ROOT BASEDOCK_UUID BASEDOCK_DISTROBOX
 # Compile src/ and assemble an unpacked extension in dist/.
 basedock_build() {
   (
-    cd "$BASEDOCK_ROOT"
-    rm -rf dist
-    npx tsc
-    cp -r metadata.json stylesheet.css icons dist/
-    mkdir -p dist/schemas
-    cp schemas/*.gschema.xml dist/schemas/
+    # Callers may run without errexit or use the function in a conditional.
+    cd "$BASEDOCK_ROOT" || exit
+    rm -rf dist || exit
+    npx tsc || exit
+    cp -r metadata.json stylesheet.css icons dist/ || exit
+    mkdir -p dist/schemas || exit
+    cp schemas/*.gschema.xml dist/schemas/ || exit
     glib-compile-schemas --strict dist/schemas
   )
 }
