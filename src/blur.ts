@@ -11,6 +11,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import type {Monitor} from 'resource:///org/gnome/shell/ui/layout.js';
 import {MonitorGroup} from 'resource:///org/gnome/shell/ui/workspaceAnimation.js';
 
+import {overviewControls} from './overviewRoom.js';
+
 // Blur strength (Shell.BlurEffect radius, logical px).
 const BLUR_RADIUS = 30;
 
@@ -235,13 +237,14 @@ export class DockBlur {
      * they translate their actors.
      */
     #followOverviewAnimations() {
-        const controls = (Main.overview as unknown as {
-            _overview: {_controls: {
-                _stateAdjustment: St.Adjustment,
-                _workspaceAdjustment: St.Adjustment,
-                _appDisplay: {_adjustment: St.Adjustment},
-            }},
-        })._overview._controls;
+        const controls = overviewControls();
+        // These adjustments are private in js/ui/overviewControls.js
+        // and js/ui/appDisplay.js.
+        const {_stateAdjustment, _workspaceAdjustment} = controls as unknown as {
+            _stateAdjustment: St.Adjustment,
+            _workspaceAdjustment: St.Adjustment,
+        };
+        const {_adjustment} = controls.appDisplay as unknown as {_adjustment: St.Adjustment};
         const redraw = () => {
             if (this.#overviewClones.size > 0)
                 this.#layer.queue_redraw();
@@ -249,8 +252,7 @@ export class DockBlur {
         // Keep raw IDs to avoid signalTracker.js disconnecting from
         // disposed adjustments during Shell shutdown. destroy() disconnects
         // them during normal teardown.
-        for (const adjustment of [controls._stateAdjustment, controls._workspaceAdjustment,
-            controls._appDisplay._adjustment])
+        for (const adjustment of [_stateAdjustment, _workspaceAdjustment, _adjustment])
             this.#adjustments.push([adjustment, adjustment.connect('notify::value', redraw)]);
     }
 

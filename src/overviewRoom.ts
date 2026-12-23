@@ -5,7 +5,13 @@ import type Clutter from 'gi://Clutter';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import {ControlsState} from 'resource:///org/gnome/shell/ui/overviewControls.js';
+import {type ControlsManager, ControlsState} from 'resource:///org/gnome/shell/ui/overviewControls.js';
+
+/** js/ui/overview.js exposes controls on the private OverviewActor. */
+export function overviewControls(): ControlsManager {
+    const overview = Main.overview as unknown as {_overview: {controls: ControlsManager}};
+    return overview._overview.controls;
+}
 
 /**
  * The private ControlsManagerLayout API in overviewControls.js that computes
@@ -52,7 +58,7 @@ interface AppDisplay extends St.Widget {
  * destroy() restores the saved layout method, styles and clipping settings.
  */
 export class OverviewSideRoom {
-    readonly #controls: St.Widget;
+    readonly #controls: ControlsManager;
     readonly #layout: ControlsLayout;
     readonly #computeWithRoom: ControlsLayout['_computeWorkspacesBoxForState'];
     readonly #computeDescriptor: PropertyDescriptor | undefined;
@@ -69,10 +75,7 @@ export class OverviewSideRoom {
     #hintsId = 0;
 
     constructor() {
-        // OverviewActor's ControlsManager (overview.js), and its AppDisplay
-        // (overviewControls.js).
-        const overview = Main.overview as unknown as {_overview: {_controls: St.Widget}};
-        this.#controls = overview._overview._controls;
+        this.#controls = overviewControls();
         const controlsLayout = this.#controls.layout_manager as unknown as ControlsLayout;
         this.#layout = controlsLayout;
         const compute = controlsLayout._computeWorkspacesBoxForState;
@@ -84,7 +87,7 @@ export class OverviewSideRoom {
                 this.#clearWorkspaceBox(box);
             return box;
         };
-        this.#appDisplay = (this.#controls as unknown as {_appDisplay: AppDisplay})._appDisplay;
+        this.#appDisplay = this.#controls.appDisplay as unknown as AppDisplay;
         this.#style = this.#appDisplay.style;
 
         const scrollView = this.#appDisplay._scrollView;

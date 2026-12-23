@@ -1522,7 +1522,7 @@ async function testResize() {
  */
 function checkOverviewStacking() {
     const container = dockContainer();
-    const controls = Main.overview._overview._controls;
+    const controls = Main.overview._overview.controls;
     const children = controls.get_children();
     const stock = Main.overview.dash;
     check('overview stacking: the dock is inside the stock dash',
@@ -2547,7 +2547,7 @@ async function checkSideWindows(window, side) {
 async function checkSideOverview(side, bottomDots) {
     await showOverview();
     const container = dockContainer();
-    const controls = Main.overview._overview._controls;
+    const controls = Main.overview._overview.controls;
     const m = Main.layoutManager.primaryMonitor;
     const box = controls.get_allocation_box();
     const [cx] = controls.get_transformed_position();
@@ -2585,7 +2585,7 @@ async function checkSideOverview(side, bottomDots) {
     // cut off beside it (src/overviewRoom.ts): its clips reach the edge.
     stockDash().showAppsButton.checked = true;
     await settle();
-    const appDisplay = controls._appDisplay;
+    const appDisplay = controls.appDisplay;
     checkPageDots(side, bottomDots);
     const [gridX] = appDisplay.get_transformed_position();
     check(`${side}: app grid: centered with 112px free on both sides`,
@@ -2755,7 +2755,7 @@ function firstFrameAfter(action) {
 }
 
 function pageDotsCenter() {
-    const dots = Main.overview._overview._controls._appDisplay._pageIndicators;
+    const dots = Main.overview._overview.controls.appDisplay._pageIndicators;
     const {origin, size} = dots.get_transformed_extents();
     return [origin.x + size.width / 2, origin.y + size.height / 2].map(Math.round);
 }
@@ -2772,9 +2772,9 @@ function checkPageDots(side, bottomDots) {
  * the bottom restores the overview changes made for a side dock.
  */
 async function testSides(window) {
-    const controls = Main.overview._overview._controls;
+    const controls = Main.overview._overview.controls;
     const style = controls.style;
-    const appGridStyle = controls._appDisplay.style;
+    const appGridStyle = controls.appDisplay.style;
     window.move_resize_frame(true, 600, 300, 400, 240);
     await settle();
     await showOverview();
@@ -2821,9 +2821,9 @@ async function testSides(window) {
         !Object.hasOwn(controls.layout_manager, '_computeWorkspacesBoxForState') &&
         controls.layout_manager._workAreaBox.x1 === 0 && controls.margin_left === 0 &&
         controls.margin_right === 0 &&
-        controls._appDisplay._grid.clip_to_view && controls._appDisplay.margin_left === 0 &&
-        controls._appDisplay.margin_right === 0 && controls._appDisplay.style === appGridStyle &&
-        [controls._appDisplay._scrollView, controls._appDisplay._scrollView.get_parent()]
+        controls.appDisplay._grid.clip_to_view && controls.appDisplay.margin_left === 0 &&
+        controls.appDisplay.margin_right === 0 && controls.appDisplay.style === appGridStyle &&
+        [controls.appDisplay._scrollView, controls.appDisplay._scrollView.get_parent()]
             .every(actor => actor.clip_to_allocation && !actor.has_clip),
         `style=${controls.style} clip=${controls.clip_to_allocation}/${controls.has_clip} ` +
         `work area x=${controls.layout_manager._workAreaBox.x1} ` +
@@ -2857,10 +2857,10 @@ function testRestoration(window) {
     check('restore: stock dash returns to its original height after removing the fixture',
         stock.height === originalHeight);
 
-    const controls = Main.overview._overview._controls;
+    const controls = Main.overview._overview.controls;
     const layout = controls.layout_manager;
     const compute = layout._computeWorkspacesBoxForState;
-    const {_scrollView: scroll, _grid: grid} = controls._appDisplay;
+    const {_scrollView: scroll, _grid: grid} = controls.appDisplay;
     const originalClipToView = grid.clip_to_view;
     const clip = [1, 2, 100, 120];
     try {
