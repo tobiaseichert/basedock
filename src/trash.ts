@@ -235,11 +235,13 @@ export const TrashIcon = GObject.registerClass({
         if (Main.overview.visible)
             Main.overview.hide();
         const context = global.create_app_launch_context(0, -1);
-        Gio.AppInfo.launch_default_for_uri_async(TRASH_URI, context, null,
+        Gio.AppInfo.launch_default_for_uri_async(TRASH_URI, context, this._cancellable,
             (_source, result) => {
                 try {
                     Gio.AppInfo.launch_default_for_uri_finish(result);
                 } catch (e) {
+                    if (e instanceof GLib.Error && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                        return;
                     console.error('baseDOCK: could not open the trash:', e);
                 }
             });

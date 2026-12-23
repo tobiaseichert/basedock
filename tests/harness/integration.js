@@ -27,6 +27,7 @@ import {DockMenu} from '../dockMenu.js';
 import {MinimizeTarget} from '../minimizeTarget.js';
 import {OverviewSideRoom} from '../overviewRoom.js';
 import {StockDashTakeover} from '../stockDash.js';
+import {TrashIcon} from '../trash.js';
 import {taskbarWindowFor} from '../windowIndicator.js';
 import {UUID, VirtualPointer, check, hideOverview, once, report, runAfterStartup, wait, dockContainer} from './lib.js';
 
@@ -1185,6 +1186,41 @@ function checkParentlessMenus() {
     check('focus: other windows without a parent stand for none',
         taskbarWindowFor(desktop, () => app) === null && taskbarWindowFor(strayMenu, appOf) === null &&
         taskbarWindowFor(null, appOf) === null);
+}
+
+// Complete requests by hand, including one after destruction. Keep the
+// stubs synchronous so no unrelated Shell work can see them.
+function checkTrashLaunch() {
+    const launch = Gio.AppInfo.launch_default_for_uri_async;
+    const finish = Gio.AppInfo.launch_default_for_uri_finish;
+    let request;
+    let completions = 0;
+    let trash = new TrashIcon();
+    try {
+        Gio.AppInfo.launch_default_for_uri_async = (uri, _context, cancellable, callback) => {
+            request = {uri, cancellable, callback};
+        };
+        Gio.AppInfo.launch_default_for_uri_finish = error => {
+            completions++;
+            if (error)
+                throw error;
+            return true;
+        };
+        trash._open();
+        request.callback(null, null);
+        check('Trash launch: finishes a successful request',
+            request.uri === 'trash:///' && completions === 1);
+        trash._open();
+        trash.destroy();
+        trash = null;
+        request.callback(null, new GLib.Error(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED, 'Cancelled'));
+        check('Trash launch: teardown cancels and finishes the pending request',
+            request.cancellable?.is_cancelled() && completions === 2);
+    } finally {
+        Gio.AppInfo.launch_default_for_uri_async = launch;
+        Gio.AppInfo.launch_default_for_uri_finish = finish;
+        trash?.destroy();
+    }
 }
 
 /** Trash: a tile's footprint, and its icon follows the trash's state. */
@@ -3144,6 +3180,7 @@ async function main() {
     await testKeyboardMenu();
     await testDockMenu();
     await testTrash();
+    checkTrashLaunch();
     await testResize();
     checkLockedMenu();
     await checkLockedSettings('bottom');
