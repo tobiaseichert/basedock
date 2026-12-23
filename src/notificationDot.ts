@@ -54,14 +54,19 @@ export class AppNotifications extends EventEmitter<Signals> {
 
     constructor() {
         super();
-        Main.messageTray.connectObject(
-            'source-added', (_tray: unknown, source: Source) => this.#add(source),
-            'source-removed', (_tray: unknown, source: Source) => this.#remove(source),
-            this);
-        this.#tracker.connectObject('notify::focus-app', () => this.#markFocusedSeen(), this);
-        for (const source of Main.messageTray.getSources())
-            this.#add(source);
-        this.#markFocusedSeen();
+        try {
+            Main.messageTray.connectObject(
+                'source-added', (_tray: unknown, source: Source) => this.#add(source),
+                'source-removed', (_tray: unknown, source: Source) => this.#remove(source),
+                this);
+            this.#tracker.connectObject('notify::focus-app', () => this.#markFocusedSeen(), this);
+            for (const source of Main.messageTray.getSources())
+                this.#add(source);
+            this.#markFocusedSeen();
+        } catch (error) {
+            this.destroy();
+            throw error;
+        }
     }
 
     /** Whether a listed notification arrived since the app last had focus. */

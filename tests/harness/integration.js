@@ -22,6 +22,8 @@ import {ExtensionState} from 'resource:///org/gnome/shell/misc/extensionUtils.js
 
 import {Dock, END_MARGIN} from '../dock.js';
 import {dockSizeAt, geometryAt, showAppsSymbolMargin} from '../geometry.js';
+import {DockEdge} from '../dockEdge.js';
+import {DockMenu} from '../dockMenu.js';
 import {MinimizeTarget} from '../minimizeTarget.js';
 import {OverviewSideRoom} from '../overviewRoom.js';
 import {StockDashTakeover} from '../stockDash.js';
@@ -2807,35 +2809,85 @@ async function checkInterruptedDrag() {
 function checkFailedPlacement() {
     const stock = stockDash();
     const actorOrder = Main.ctrlAltTabManager._items.map(item => item.root);
-    const originalAddChrome = Main.layoutManager.addChrome;
-    const descriptor = Object.getOwnPropertyDescriptor(Main.layoutManager, 'addChrome');
     const failure = new Error('baseDOCK test placement failure');
-    Main.layoutManager.addChrome = function(actor, ...args) {
-        if (actor.name === 'basedock-container')
-            throw failure;
-        originalAddChrome.call(this, actor, ...args);
-    };
-    try {
-        let failed = false;
+    const expectFailure = construct => {
         try {
-            new Dock({settings: settings(), side: 'left',
-                showAppsGicon: new Gio.ThemedIcon({name: 'view-app-grid-symbolic'})});
+            construct().destroy();
         } catch (error) {
             if (error !== failure)
                 throw error;
-            failed = true;
+            return;
         }
-        check('failed enable: partial placement leaves no dock and restores the stock Dash',
-            failed && !dockContainer() && stock.visible && stock._background.visible &&
-            !stock.has_style_class_name('basedock-host') &&
-            !Object.getOwnPropertyDescriptor(stock, 'iconSize')?.get &&
-            Main.ctrlAltTabManager._items.length === actorOrder.length &&
-            Main.ctrlAltTabManager._items.every((item, index) => item.root === actorOrder[index]));
+        throw new Error('constructor unexpectedly succeeded');
+    };
+
+    for (const [method, name] of [
+        ['addChrome', 'basedock-container'],
+        ['addTopChrome', 'basedock-window-previews'],
+    ]) {
+        const manager = Main.layoutManager;
+        const original = manager[method];
+        const descriptor = Object.getOwnPropertyDescriptor(manager, method);
+        manager[method] = function(actor, ...args) {
+            original.call(this, actor, ...args);
+            if (actor.name === name)
+                throw failure;
+        };
+        try {
+            expectFailure(() => new Dock({settings: settings(), side: 'left',
+                showAppsGicon: new Gio.ThemedIcon({name: 'view-app-grid-symbolic'})}));
+            check(`failed enable: rollback after adding ${name}`,
+                !dockContainer() && !Main.uiGroup.get_children().some(a => a.name === 'basedock-window-previews') &&
+                stock.visible && stock._background.visible && !stock.has_style_class_name('basedock-host') &&
+                !Object.getOwnPropertyDescriptor(stock, 'iconSize')?.get &&
+                Main.ctrlAltTabManager._items.length === actorOrder.length &&
+                Main.ctrlAltTabManager._items.every((item, index) => item.root === actorOrder[index]));
+        } finally {
+            if (descriptor)
+                Object.defineProperty(manager, method, descriptor);
+            else
+                delete manager[method];
+        }
+    }
+
+    const owners = new Set();
+    const failingSettings = {
+        connectObject: (...args) => owners.add(args.at(-1)),
+        disconnectObject: owner => owners.delete(owner),
+        get_string() {
+            throw failure;
+        },
+    };
+    expectFailure(() => new DockMenu(failingSettings, stock, 'bottom', stock.showAppsButton, () => false));
+    check('failed menu: disconnects settings', owners.size === 0);
+
+    // Fail while tracking a second window after attaching a tile constraint.
+    const constraints = new Set();
+    const tile = {
+        maximized_vertically: true,
+        is_fullscreen: () => false,
+        connectObject: (...args) => owners.add(args.at(-1)),
+        disconnectObject: owner => owners.delete(owner),
+        add_external_constraint: constraint => constraints.add(constraint),
+        remove_external_constraint: constraint => constraints.delete(constraint),
+        get_frame_rect: () => ({x: 0, y: 0}),
+        move_frame() {},
+    };
+    const descriptor = Object.getOwnPropertyDescriptor(global.display, 'list_all_windows');
+    global.display.list_all_windows = () => [tile, {
+        ...tile,
+        connectObject() {
+            throw failure;
+        },
+    }];
+    try {
+        expectFailure(() => new DockEdge('bottom', () => null, () => null));
+        check('failed edge: removes constraints and window signals', !constraints.size && !owners.size);
     } finally {
         if (descriptor)
-            Object.defineProperty(Main.layoutManager, 'addChrome', descriptor);
+            Object.defineProperty(global.display, 'list_all_windows', descriptor);
         else
-            delete Main.layoutManager.addChrome;
+            delete global.display.list_all_windows;
     }
 }
 

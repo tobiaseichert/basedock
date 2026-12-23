@@ -53,7 +53,6 @@ export class WindowPreviews {
         const viewport = new St.Viewport({layout_manager: new Clutter.BinLayout()});
         viewport.add_child(this.#list);
         this.#popup.child = viewport;
-        Main.layoutManager.addTopChrome(this.#popup);
         this.#popup.connect('notify::hover', () => this.#syncLeave());
         if (!vertical) {
             // Translate a vertical mouse wheel into scrolling along the row.
@@ -68,12 +67,18 @@ export class WindowPreviews {
                 return Clutter.EVENT_STOP;
             });
         }
-        background.connectObject('notify::allocation', () => this.#queuePosition(), this.#popup);
-        global.display.connectObject('workareas-changed', () => this.dismiss(), this.#popup);
-        Main.overview.connectObject('showing', () => this.dismiss(),
-            'hiding', () => this.dismiss(), this.#popup);
-        global.workspace_manager.connectObject('active-workspace-changed',
-            () => this.dismiss(), this.#popup);
+        try {
+            background.connectObject('notify::allocation', () => this.#queuePosition(), this.#popup);
+            global.display.connectObject('workareas-changed', () => this.dismiss(), this.#popup);
+            Main.overview.connectObject('showing', () => this.dismiss(),
+                'hiding', () => this.dismiss(), this.#popup);
+            global.workspace_manager.connectObject('active-workspace-changed',
+                () => this.dismiss(), this.#popup);
+            Main.layoutManager.addTopChrome(this.#popup);
+        } catch (error) {
+            this.destroy();
+            throw error;
+        }
     }
 
     watch(icon: AppIcon) {
@@ -282,7 +287,8 @@ export class WindowPreviews {
 
     destroy() {
         this.dismiss();
-        Main.layoutManager.removeChrome(this.#popup);
+        if (this.#popup.get_parent())
+            Main.layoutManager.removeChrome(this.#popup);
         this.#popup.destroy();
     }
 }

@@ -32,10 +32,15 @@ export class MinimizeTarget {
      */
     constructor(getTarget: (window: Meta.Window) => Mtk.Rectangle | null) {
         this.#getTarget = getTarget;
-        for (const window of global.display.list_all_windows())
-            this.#track(window);
-        global.display.connectObject('window-created',
-            (_display: Meta.Display, window: Meta.Window) => this.#track(window), this);
+        try {
+            for (const window of global.display.list_all_windows())
+                this.#track(window);
+            global.display.connectObject('window-created',
+                (_display: Meta.Display, window: Meta.Window) => this.#track(window), this);
+        } catch (error) {
+            this.destroy();
+            throw error;
+        }
     }
 
     #track(window: Meta.Window) {

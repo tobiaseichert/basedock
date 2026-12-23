@@ -31,25 +31,30 @@ export class MaximizedWindowTracker {
     constructor(onChange: (covered: boolean) => void) {
         this.#onChange = onChange;
 
-        for (const window of global.display.list_all_windows())
-            this.#track(window);
-
-        global.display.connectObject(
-            'window-created', (_display: Meta.Display, window: Meta.Window) => {
+        try {
+            for (const window of global.display.list_all_windows())
                 this.#track(window);
-                this.#queueUpdate();
-            },
-            'window-entered-monitor', () => this.#queueUpdate(),
-            'window-left-monitor', () => this.#queueUpdate(),
-            this);
-        global.workspace_manager.connectObject(
-            'active-workspace-changed', () => this.#queueUpdate(),
-            this);
-        Main.layoutManager.connectObject(
-            'monitors-changed', () => this.#queueUpdate(),
-            this);
 
-        this.#covered = this.#compute();
+            global.display.connectObject(
+                'window-created', (_display: Meta.Display, window: Meta.Window) => {
+                    this.#track(window);
+                    this.#queueUpdate();
+                },
+                'window-entered-monitor', () => this.#queueUpdate(),
+                'window-left-monitor', () => this.#queueUpdate(),
+                this);
+            global.workspace_manager.connectObject(
+                'active-workspace-changed', () => this.#queueUpdate(),
+                this);
+            Main.layoutManager.connectObject(
+                'monitors-changed', () => this.#queueUpdate(),
+                this);
+
+            this.#covered = this.#compute();
+        } catch (error) {
+            this.destroy();
+            throw error;
+        }
     }
 
     /**

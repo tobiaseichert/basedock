@@ -337,15 +337,20 @@ export class DockEdge {
         this.#titlebarLimit._getEdge = () => this.#getEdge();
         this.#tileLimit._getEdge = () => this.#getTileEdge();
 
-        for (const window of global.display.list_all_windows())
-            this.#track(window);
-        global.display.connectObject(
-            'grab-op-begin', (_d: Meta.Display, window: Meta.Window, op: Meta.GrabOp) =>
-                this.#begin(window, op),
-            'grab-op-end', () => this.#end(),
-            'window-created', (_d: Meta.Display, window: Meta.Window) => this.#track(window),
-            this);
-        this.refreshTiles();
+        try {
+            for (const window of global.display.list_all_windows())
+                this.#track(window);
+            global.display.connectObject(
+                'grab-op-begin', (_d: Meta.Display, window: Meta.Window, op: Meta.GrabOp) =>
+                    this.#begin(window, op),
+                'grab-op-end', () => this.#end(),
+                'window-created', (_d: Meta.Display, window: Meta.Window) => this.#track(window),
+                this);
+            this.refreshTiles();
+        } catch (error) {
+            this.destroy();
+            throw error;
+        }
     }
 
     /**
@@ -379,8 +384,8 @@ export class DockEdge {
         if (tiled === this.#tiled.has(window))
             return;
         if (tiled) {
-            this.#tiled.add(window);
             window.add_external_constraint(this.#tileLimit);
+            this.#tiled.add(window);
             this.refreshTiles();
         } else {
             this.#tiled.delete(window);

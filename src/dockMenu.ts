@@ -81,43 +81,48 @@ export class DockMenu {
         this.#side = side;
 
         this.#menu = new PopupMenu.PopupMenu(Main.layoutManager.dummyCursor, 0, stSide(side));
-        this.#menu.actor.add_style_class_name('basedock-menu');
-        for (const {title, key, choices} of sections()) {
-            this.#menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(title));
-            const items = new Map<string, PopupMenu.PopupMenuItem>();
-            for (const [value, label] of choices) {
-                const item = new PopupMenu.PopupMenuItem(label);
-                item.connect('activate', () => settings.set_string(key, value));
-                this.#menu.addMenuItem(item);
-                items.set(value, item);
+        try {
+            this.#menu.actor.add_style_class_name('basedock-menu');
+            for (const {title, key, choices} of sections()) {
+                this.#menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(title));
+                const items = new Map<string, PopupMenu.PopupMenuItem>();
+                for (const [value, label] of choices) {
+                    const item = new PopupMenu.PopupMenuItem(label);
+                    item.connect('activate', () => settings.set_string(key, value));
+                    this.#menu.addMenuItem(item);
+                    items.set(value, item);
+                }
+                this.#items.set(key, items);
+                settings.connectObject(`changed::${key}`, () => this.#syncOrnaments(key), this);
+                this.#syncOrnaments(key);
             }
-            this.#items.set(key, items);
-            settings.connectObject(`changed::${key}`, () => this.#syncOrnaments(key), this);
-            this.#syncOrnaments(key);
+            Main.uiGroup.add_child(this.#menu.actor);
+            this.#menu.actor.hide();
+            this.#manager = new PopupMenu.PopupMenuManager(dock);
+            this.#manager.addMenu(this.#menu);
+
+            // Leave clicks on items with their own menu to those items so the dock
+            // and item gestures do not compete (appDisplay.js).
+            const click = this.#click = new Clutter.ClickGesture({
+                required_button: Clutter.BUTTON_SECONDARY,
+                recognize_on_press: true,
+            });
+            click.connect('should-handle-sequence', (_gesture, event: Clutter.Event) => {
+                const [x, y] = event.get_coords();
+                const target = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y);
+                return !target || !ownMenu(target);
+            });
+            click.connect('recognize', () => {
+                const {x, y} = click.get_coords_abs();
+                this.open(x, y);
+            });
+            dock.add_action(click);
+
+            keyboardSource.connectObject('popup-menu', () => this.#openAtKeyboardSource(), this);
+        } catch (error) {
+            this.destroy();
+            throw error;
         }
-        Main.uiGroup.add_child(this.#menu.actor);
-        this.#menu.actor.hide();
-        this.#manager = new PopupMenu.PopupMenuManager(dock);
-        this.#manager.addMenu(this.#menu);
-
-        // Leave clicks on items with their own menu to those items so the dock
-        // and item gestures do not compete (appDisplay.js).
-        const click = this.#click = new Clutter.ClickGesture({
-            required_button: Clutter.BUTTON_SECONDARY,
-            recognize_on_press: true,
-        });
-        click.connect('should-handle-sequence', (_gesture, event: Clutter.Event) => {
-            const [x, y] = event.get_coords();
-            const target = global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y);
-            return !target || !ownMenu(target);
-        });
-        click.connect('recognize', () => {
-            const {x, y} = click.get_coords_abs();
-            this.open(x, y);
-        });
-        dock.add_action(click);
-
-        keyboardSource.connectObject('popup-menu', () => this.#openAtKeyboardSource(), this);
     }
 
     /** Open the menu at (x, y), in stage coordinates, unless it's already open. */
@@ -160,7 +165,8 @@ export class DockMenu {
     destroy() {
         this.#settings.disconnectObject(this);
         this.#keyboardSource.disconnectObject(this);
-        this.#dock.remove_action(this.#click);
+        if (this.#click?.get_actor() === this.#dock)
+            this.#dock.remove_action(this.#click);
         this.#menu.destroy();
     }
 }

@@ -242,6 +242,43 @@ export const BasedockDash = GObject.registerClass({
         this._showAppsGicon = showAppsGicon ??
             new Gio.ThemedIcon({name: 'view-app-grid-symbolic'});
         super._init();
+        this.connect('destroy', () => {
+            // The inherited drag monitor is global (dash.js and dnd.js).
+            const dash = this as unknown as {
+                _dragMonitor?: Parameters<typeof DND.removeDragMonitor>[0],
+            };
+            if (dash._dragMonitor) {
+                DND.removeDragMonitor(dash._dragMonitor);
+                delete dash._dragMonitor;
+            }
+            if (this._drag?.laterId)
+                global.compositor.get_laters().remove(this._drag.laterId);
+            this._drag = null;
+            if (this._refitLaterId)
+                global.compositor.get_laters().remove(this._refitLaterId);
+            this._sizeTimeline?.stop();
+            if (this._unmatchedTimeoutId)
+                GLib.source_remove(this._unmatchedTimeoutId);
+            this._windowPreviews?.destroy();
+            this._notifications?.disconnectObject(this);
+            this._notifications?.destroy();
+            global.display.disconnectObject(this);
+            St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);
+            Main.layoutManager.disconnectObject(this);
+            this._slider?.destroy();
+        });
+        try {
+            this._setUpDockItems();
+        } catch (error) {
+            this.destroy();
+            throw error;
+        }
+        // Private methods are unavailable if _init() fails before the
+        // subclass constructor returns. No drop can start during setup.
+        this.connect('destroy', () => this.#finishLanding());
+    }
+
+    _setUpDockItems() {
         // Dash._redisplay() in js/ui/dash.js counts slots to place the
         // separator. It misses the placeholder we keep for an accepted
         // drop and can overcount items animating out during bulk changes.
@@ -318,32 +355,6 @@ export const BasedockDash = GObject.registerClass({
         // moves. The stock dash animates item changes only in the overview.
         this._slider = new ChildSlider(this._box,
             () => this.#slotLength() / 2, REORDER_ANIMATION_TIME, this._vertical);
-        this.connect('destroy', () => {
-            // The inherited drag monitor is global (dash.js and dnd.js).
-            const dash = this as unknown as {
-                _dragMonitor?: Parameters<typeof DND.removeDragMonitor>[0],
-            };
-            if (dash._dragMonitor) {
-                DND.removeDragMonitor(dash._dragMonitor);
-                delete dash._dragMonitor;
-            }
-            if (this._drag?.laterId)
-                global.compositor.get_laters().remove(this._drag.laterId);
-            this._drag = null;
-            if (this._refitLaterId)
-                global.compositor.get_laters().remove(this._refitLaterId);
-            this._sizeTimeline?.stop();
-            if (this._unmatchedTimeoutId)
-                GLib.source_remove(this._unmatchedTimeoutId);
-            this._windowPreviews.destroy();
-            this._notifications.disconnectObject(this);
-            this._notifications.destroy();
-            global.display.disconnectObject(this);
-            St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);
-            Main.layoutManager.disconnectObject(this);
-            this._slider.destroy();
-            this.#finishLanding();
-        });
     }
 
     /**
