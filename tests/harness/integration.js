@@ -2667,6 +2667,7 @@ async function testSides(window) {
         await checkSideReorder(side);
         await checkPinRunning(side);
         await checkMoveToEnd(side);
+        await checkInterruptedLanding(side);
     }
 
     settings().set_string('position', 'bottom');
@@ -2786,6 +2787,56 @@ async function checkMinimizeTarget(name, window) {
         set && expected && rectString(geometry) === rectString(expected),
         `geometry=${set ? rectString(geometry) : 'none'} tile=${expected ? rectString(expected) : 'none'}`);
     await settle();
+}
+
+async function checkInterruptedLanding(side) {
+    const dash = ourDash();
+    // DND hands acceptDrop() a mapped, allocated image in stage coordinates.
+    const images = Array.from({length: 3}, () => new St.Widget({width: 32, height: 32}));
+    for (const image of images)
+        Main.uiGroup.add_child(image);
+    await once(global.stage, 'after-paint');
+    const drop = source => {
+        const image = images.pop();
+        let destroyed = false;
+        image.connect('destroy', () => (destroyed = true));
+        check(`${side}: fixture drop accepted`, dash.acceptDrop(source, image, 0, 0, 0));
+        return () => destroyed;
+    };
+
+    // An own-slot drop reuses the item's tile. Replace the flight, then
+    // destroy the destination before the next animation frame.
+    const item = appItems()[0];
+    const first = drop(item.child);
+    const second = drop(item.child);
+    item.destroy();
+    check(`${side}: interrupted landing releases both images`, first() && second());
+    dash._redisplay();
+    await settle();
+
+    // Move the first favorite to the end and redisplay while unmapped.
+    // The recreated destination must not have to wait for an allocation.
+    const source = appItems()[0].child;
+    const {app} = source;
+    const before = global.settings.get_strv('favorite-apps');
+    try {
+        dash.handleDragOver(source, dash._box, dash._box.width - 1, dash._box.height - 1, 0);
+        const finished = drop(source);
+        dash._clearDragPlaceholder();
+        dash.hide();
+        await waitFor(() => AppFavorites.getAppFavorites().getFavorites().at(-1) === app, 1000);
+        dash._redisplay();
+        const target = appItems().find(i => i.child.app === app)?.child;
+        check(`${side}: hidden drop waits for a new tile`,
+            target && target !== source && target.opacity === 0);
+        await settle();
+        check(`${side}: interrupted landing releases an unallocated destination`,
+            finished() && target?.opacity === 255);
+    } finally {
+        dash.show();
+        global.settings.set_strv('favorite-apps', before);
+        await settle();
+    }
 }
 
 async function checkInterruptedDrag() {
@@ -2980,6 +3031,7 @@ async function main() {
     await testOneStepRight();
     await checkPinRunning('bottom');
     await checkMoveToEnd('bottom');
+    await checkInterruptedLanding('bottom');
 
     // Show Apps behaves as a toggle that returns to the desktop.
     await clickShowApps({name: 'desktop → app grid', overview: true, appGrid: true});

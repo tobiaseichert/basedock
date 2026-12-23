@@ -734,18 +734,17 @@ export const BasedockDash = GObject.registerClass({
 
         const landing = this.#landing;
         if (landing?.applied && landing.app === app && !landing.appIcon) {
-            landing.appIcon = appIcon;
+            this.#setDestination(landing, appIcon);
             landing.recreated = true;
             // Take the placeholder's place at full size right away (no
             // zoom-in; the landing image is the arrival animation), with
             // the icon hidden until the image arrives.
             item.set_scale(1, 1);
             item.opacity = 255;
-            appIcon.opacity = 0;
             appIcon.icon.connectObject('notify::allocation', () => {
                 if (appIcon.icon.width > 0)
                     this.#flyIn(landing);
-            }, this);
+            }, landing.layer);
         }
         return item;
     }
@@ -891,7 +890,12 @@ export const BasedockDash = GObject.registerClass({
         landing.timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
             LANDING_TIMEOUT_MS, () => {
                 landing.timeoutId = 0;
-                this.#settleLanding(landing);
+                // A recreated tile can stay unallocated while the dock
+                // is hidden. Release its image even if no frame arrives.
+                if (landing.appIcon && !landing.timeline)
+                    this.#finishLanding(landing);
+                else if (!landing.appIcon)
+                    this.#settleLanding(landing);
                 return GLib.SOURCE_REMOVE;
             });
         this.#landing = landing;
@@ -1037,8 +1041,7 @@ export const BasedockDash = GObject.registerClass({
         if (!landing.appIcon) {
             const appIcon = this._appIcons().find(icon => icon.app === landing.app);
             if (appIcon) {
-                landing.appIcon = appIcon;
-                appIcon.opacity = 0;
+                this.#setDestination(landing, appIcon);
                 this.#flyIn(landing);
             }
         }
@@ -1056,6 +1059,17 @@ export const BasedockDash = GObject.registerClass({
             this.#finishLanding(landing);
     }
 
+    #setDestination(landing: Landing, appIcon: AppIcon) {
+        landing.appIcon = appIcon;
+        // A subsequent redisplay can destroy this item during the flight.
+        // The temporary layer owns both destination signal connections.
+        appIcon.connectObject('destroy', () => {
+            landing.appIcon = null;
+            this.#finishLanding(landing);
+        }, landing.layer);
+        appIcon.opacity = 0;
+    }
+
     /**
      * Animate the drop image into the tile. Read the destination on every
      * frame because removing or resizing nearby items can move it during the
@@ -1065,7 +1079,7 @@ export const BasedockDash = GObject.registerClass({
         if (landing !== this.#landing || !landing.appIcon || landing.timeline)
             return;
         const tile = landing.appIcon.icon;
-        tile.disconnectObject(this);
+        tile.disconnectObject(landing.layer);
 
         // Reduced motion (Settings → Accessibility): no flight across the
         // dock; the icon just appears in its slot.
@@ -1112,7 +1126,6 @@ export const BasedockDash = GObject.registerClass({
         if (landing.timeoutId)
             GLib.source_remove(landing.timeoutId);
         landing.timeline?.stop();
-        landing.appIcon?.icon.disconnectObject(this);
         if (landing.appIcon)
             landing.appIcon.opacity = 255;
         landing.placeholder?.destroy();
