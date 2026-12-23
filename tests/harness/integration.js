@@ -2789,21 +2789,37 @@ async function checkMinimizeTarget(name, window) {
     await settle();
 }
 
-// Hide toward a maximized desktop and rebuild before the first paint.
+// Rebuild on entry and exit, before the first paint of each transition.
 // The runner also checks for St criticals from allocating detached chrome.
-async function checkHideTeardown() {
-    for (const side of ['left', 'right', 'bottom']) {
-        await showOverview();
-        const old = dockContainer();
+async function checkOverviewRebuilds(covered) {
+    const config = settings();
+    const style = config.get_string('style');
+    config.set_string('style', 'light');
+    for (const [enter, leave] of [['left', 'right'], ['bottom', 'left'], ['right', 'bottom']]) {
+        const shown = once(Main.overview, 'shown');
+        Main.overview.show();
+        config.set_string('position', enter);
+        await shown;
+        const parent = enter === 'bottom' ? stockDash() : Main.uiGroup;
+        check(`${enter}: rebuild during entry uses the overview layout and palette`,
+            ourDash()._side === enter && !ourDash().has_style_class_name('basedock-light') &&
+            dockContainer().get_parent() === parent && dockState() === 'shown');
+
         let destroyed = false;
-        old.connect('destroy', () => (destroyed = true));
+        dockContainer().connect('destroy', () => (destroyed = true));
         const hidden = once(Main.overview, 'hidden');
         Main.overview.hide();
-        settings().set_string('position', side);
+        config.set_string('position', leave);
+        await waitFor(() => ourDash()?._side === leave, 1000, 10);
+        check(`${leave}: rebuild during exit happened before hidden`, destroyed && Main.overview.closing);
         await hidden;
-        check(`${side}: outgoing container destroyed during overview exit`,
-            destroyed && ourDash()?._side === side);
+        check(`${leave}: rebuild during exit restores desktop layout and palette`,
+            ourDash()._side === leave && ourDash().has_style_class_name('basedock-light') &&
+            dockContainer().get_parent() === Main.uiGroup);
+        checkDock(`${leave}: rebuild during exit`, covered ? 'hidden' : 'shown');
     }
+    config.set_string('style', style);
+    await settle();
 }
 
 async function checkInterruptedLanding(side) {
@@ -3035,6 +3051,7 @@ async function main() {
     await testOverviewResize();
     await testDockStyle();
     await testLightDock();
+    await checkOverviewRebuilds(false);
     await testHighContrast();
 
     await testUnmatchedApp();
@@ -3060,7 +3077,7 @@ async function main() {
     window.maximize();
     await settle();
     checkDock('maximized again', 'hidden');
-    await checkHideTeardown();
+    await checkOverviewRebuilds(true);
 
     await showOverview();
     checkDock('overview with a maximized window', 'shown', {inOverview: true});

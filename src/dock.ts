@@ -115,7 +115,9 @@ export class Dock {
     readonly #vertical: boolean;
     /** Room in the overview for a dock at a side; null at the bottom. */
     readonly #overviewRoom: OverviewSideRoom | null;
-    #inOverview = Main.overview.visible;
+    // overview.js keeps visible true until _hideDone(). A rebuild after
+    // "hiding" must already use desktop colors and window constraints.
+    #inOverview = Main.overview.visibleTarget;
     #hidden = false;
     #actorsDestroyed = false;
     /** Fit tiled windows to the dock once its new layout is done (#relayout). */
