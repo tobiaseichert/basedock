@@ -7,6 +7,7 @@ import test from 'node:test';
 import {dockGrowthCap, dockSizeAt, fitDock, geometryAt, MAX_ICON_SIZE, MIN_ICON_SIZE} from '../dist/geometry.js';
 
 const measurements = {
+    trashInsetFraction: 0.125,
     alongBorder: 2,
     acrossBorder: 2,
     alongPadding: 12,
@@ -16,29 +17,35 @@ const measurements = {
     spacing: 0,
     appSlots: 3,
     dividers: 2,
-    maxLength: 406,
+    maxLength: 399,
     maxThickness: 94,
 };
 
 test('an exact fit counts both length and thickness', () => {
     assert.deepEqual(dockSizeAt(measurements, 48), {
-        length: 406,
+        length: 399,
         thickness: 94,
-        fixedLength: 196,
+        fixedLength: 189,
         backgroundThickness: 86,
     });
+    assert.equal(dockSizeAt({...measurements, trashInsetFraction: 0.06}, 48).length, 403);
     assert.equal(fitDock(measurements).iconSize, 48);
-    assert.ok(fitDock({...measurements, maxLength: 405}).iconSize < 48);
+    assert.ok(fitDock({...measurements, maxLength: 398}).iconSize < 48);
     assert.ok(fitDock({...measurements, maxThickness: 93}).iconSize < 48);
 });
 
+test('the Trash inset cannot remove more than the divider padding', () => {
+    const length = trashInsetFraction => dockSizeAt({...measurements, trashInsetFraction}, 48).length;
+    assert.equal(length(0) - length(0.5), 11);
+});
+
 test('only the apps strip scrolls when the minimum size overflows', () => {
-    assert.deepEqual(fitDock({...measurements, maxLength: 141}), {
+    assert.deepEqual(fitDock({...measurements, maxLength: 139}), {
         iconSize: 16,
         overflows: false,
         scrollRoom: 69,
     });
-    assert.deepEqual(fitDock({...measurements, maxLength: 140}), {
+    assert.deepEqual(fitDock({...measurements, maxLength: 138}), {
         iconSize: 16,
         overflows: true,
         scrollRoom: 68,
@@ -46,10 +53,10 @@ test('only the apps strip scrolls when the minimum size overflows', () => {
 });
 
 test('the drop placeholder takes one app slot and its spacing', () => {
-    const withoutPlaceholder = {...measurements, spacing: 2, maxLength: 418};
+    const withoutPlaceholder = {...measurements, spacing: 2, maxLength: 411};
     const withPlaceholder = {...withoutPlaceholder, appSlots: 4};
-    assert.equal(dockSizeAt(withoutPlaceholder, 48).length, 418);
-    assert.equal(dockSizeAt(withPlaceholder, 48).length, 490);
+    assert.equal(dockSizeAt(withoutPlaceholder, 48).length, 411);
+    assert.equal(dockSizeAt(withPlaceholder, 48).length, 483);
     assert.equal(fitDock(withoutPlaceholder).iconSize, 48);
     assert.ok(fitDock(withPlaceholder).iconSize < 48);
 });

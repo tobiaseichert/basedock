@@ -125,8 +125,16 @@ export function showAppsDividerShift(size: number, g: Geometry): number {
     return showAppsPadding(size, g) - g.tilePadding - g.itemMargin;
 }
 
+/** Only remove as much space as the divider has available on its Trash side. */
+export function trashInset(size: number, g: Geometry, fraction: number): number {
+    return Math.min(g.handlePadding + showAppsSymbolMargin(size, g),
+        Math.round((size + g.iconGrow) * fraction));
+}
+
 /** Fixed theme measurements and available room, in logical pixels. */
 export interface DockMeasurements {
+    /** Fraction of the Trash slot left transparent toward its divider. */
+    trashInsetFraction: number;
     alongBorder: number;
     acrossBorder: number;
     alongPadding: number;
@@ -154,7 +162,8 @@ export function dockSizeAt(m: DockMeasurements, size: number) {
     const divider = 2 * (g.handlePadding + symbolMargin) + m.dividerLine;
     // Show Apps, Trash, dividers and their spacing stay outside the scrollable strip.
     const fixedBackgroundLength = m.alongBorder + 2 * g.endPadding + showAppsSlot +
-        appSlot + m.dividers * divider + (m.appSlots + 1 + m.dividers) * m.spacing;
+        appSlot - trashInset(size, g, m.trashInsetFraction) + m.dividers * divider +
+        (m.appSlots + 1 + m.dividers) * m.spacing;
     const backgroundThickness = m.acrossBorder + size + g.footprint + 2 * g.backgroundPadding;
     return {
         length: m.alongPadding + (fixedBackgroundLength + m.appSlots * appSlot),

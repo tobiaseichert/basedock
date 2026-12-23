@@ -53,6 +53,11 @@ A red dot in the top corner of an app's tile marks notifications that arrived
 since you last used the app. Focusing the app clears the dot and leaves the
 notifications in GNOME's list.
 
+App icons and Trash aim for a visible height of 85% of their icon slot.
+The dock measures the artwork in the current icon theme, ignoring transparent
+padding. It preserves proportions and limits enlargement so wide or off-center
+icons stay inside their slots. Show Apps keeps its smaller grid.
+
 If the dock gets crowded, icons shrink to keep it clear of the screen corners
 and top bar. The apps can scroll at the minimum icon size, with Show Apps and
 Trash still in view. Adding or dragging an item into the dock makes room as it
@@ -185,6 +190,7 @@ starting points for common extension tasks.
 | Reuse directional layout and implement Mutter window constraints | [`side.ts`](src/side.ts), [`dockEdge.ts`](src/dockEdge.ts) |
 | Blur moving content with Clutter clones and a rounded shader mask | [`blur.ts`](src/blur.ts) |
 | Scale spacing and radii, and cross-fade an St palette change | [`geometry.ts`](src/geometry.ts), [`dockStyle.ts`](src/dockStyle.ts), [`stylesheet.css`](stylesheet.css) |
+| Scale icons by their visible artwork and measure the gap to Trash | [`iconGrow.ts`](src/iconGrow.ts), [`dash.ts`](src/dash.ts) |
 | Keep window indicators aligned as focus changes | [`windowIndicator.ts`](src/windowIndicator.ts) |
 | Preview live windows at an app icon | [`windowPreviews.ts`](src/windowPreviews.ts) |
 | Follow Shell's notification sources per app | [`notificationDot.ts`](src/notificationDot.ts) |

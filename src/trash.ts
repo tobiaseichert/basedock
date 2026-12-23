@@ -27,7 +27,7 @@ const FILE_OPERATIONS = {
 };
 
 /**
- * Show the Trash at the end of the dock using Adwaita's full-color icon,
+ * Show the Trash at the end of the dock using the theme's full-color icon,
  * updated when its contents change. Activating the tile opens Trash in the
  * default file manager.
  *
@@ -57,7 +57,7 @@ export const TrashIcon = GObject.registerClass({
     declare _menuManager: PopupMenu.PopupMenuManager;
     declare _emptyItem: PopupMenu.PopupBaseMenuItem | null;
 
-    override _init() {
+    override _init(onCreate: (icon: St.Icon) => void = () => {}) {
         super._init();
 
         this._full = false;
@@ -80,8 +80,17 @@ export const TrashIcon = GObject.registerClass({
         });
         this.icon = new BaseIcon(label, {setSizeManually: true, showLabel: false});
         this.icon.y_align = Clutter.ActorAlign.CENTER;
-        setUpGrowingIcon(this.icon, () => this._gicon(), 'basedock-trash-icon', () => {},
+        setUpGrowingIcon(this.icon, () => this._gicon(), 'basedock-trash-icon', onCreate,
             size => geometryAt(size).iconGrow);
+
+        // Unlike the symbolic Show Apps grid, a full-color icon ignores CSS color.
+        const highlight = new Clutter.BrightnessContrastEffect({enabled: false});
+        highlight.set_brightness(0.18);
+        this.icon.add_effect_with_name('basedock-highlight', highlight);
+        this.button.connect('notify::pseudo-class', () => {
+            highlight.enabled = ['hover', 'focus', 'active'].some(state =>
+                this.button.has_style_pseudo_class(state));
+        });
         this.button.child = this.icon;
         this.setChild(this.button);
         this.setLabelText(label);

@@ -620,12 +620,62 @@ function checkShowAppsSlot() {
         `symbol=${symbol.icon?.icon_size} app icon=${tile?.icon?.icon_size} iconSize=${dash.iconSize}`);
 }
 
+function checkAppArtwork(when) {
+    const dash = ourDash();
+    // Adwaita's fixture artwork spans different heights on a 128px canvas.
+    // Measure the transformed artwork, independently of the fixed icon slots.
+    const heights = [];
+    for (const [name, pixels] of [['folder', 106], ['text-x-generic', 112]]) {
+        const item = appItems().find(i => i.child.app.get_id() === `basedock-fixture-${name}.desktop`);
+        if (item) {
+            const icon = item.child.icon.icon;
+            heights.push(icon.get_transformed_extents().size.height * pixels / 128);
+        }
+    }
+    const trash = dash._trashIcon.icon.icon;
+    heights.push(trash.get_transformed_extents().size.height * 108 / 128);
+    const target = trash.height * 0.85;
+    check(`${when}: app and Trash artwork fill 85% of the slot height`,
+        heights.length === 3 && heights.every(h => Math.abs(h - target) < 0.5),
+        `heights=${heights} target=${target}`);
+}
+
+/** Replace the artwork behind one GIcon, as a theme switch does. */
+async function testArtworkReload() {
+    const dash = ourDash();
+    const icon = appItems()[0].child.icon.icon;
+    const original = icon.gicon;
+    const path = `${GLib.get_user_cache_dir()}/basedock-artwork.svg`;
+    const draw = (x, y) => GLib.file_set_contents(path,
+        '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128">' +
+        `<rect x="${x}" y="${y}" width="90" height="80"/></svg>`);
+    const scaledTo = scale => waitFor(() =>
+        Math.abs(icon.scale_x - scale) < 0.001 && Math.abs(icon.scale_y - scale) < 0.001, 2000);
+    try {
+        draw(19, 24);
+        icon.gicon = new Gio.FileIcon({file: Gio.File.new_for_path(path)});
+        check('artwork: centered artwork can grow', await scaledTo(1.25));
+
+        // The left and bottom edges are respectively 60px and 58px from
+        // the pivot. Both have only 64px of space in the original slot.
+        draw(4, 24);
+        dash._iconTheme.emit('changed');
+        check('artwork: a theme change limits growth at the left edge',
+            await scaledTo(64 / 60), `scale=${icon.scale_x}`);
+        draw(19, 42);
+        dash._iconTheme.emit('changed');
+        check('artwork: a theme change limits growth at the bottom edge',
+            await scaledTo(64 / 58), `scale=${icon.scale_y}`);
+    } finally {
+        icon.gicon = original;
+    }
+}
+
 /**
- * Check that every divider sits the same distance from the drawn icons on both
- * sides. Measure Show Apps from the SVG dots, excluding the transparent
- * margin. At the default size the gap is 19px along either orientation.
+ * Compare the end artwork with the unscaled app slots. At the default size
+ * the divider gap is 19px along either orientation.
  */
-function checkDividersCentered(when) {
+function checkDividersCentered(when, trashLeft = 16, trashTop = 8) {
     const dash = ourDash();
     const vertical = dash.has_style_class_name('basedock-vertical');
     const span = actor => {
@@ -637,8 +687,12 @@ function checkDividersCentered(when) {
     const {scaleFactor} = St.ThemeContext.get_for_stage(global.stage);
     const margin = showAppsSymbolMargin(dash.iconSize) * scaleFactor;
     const [symbolStart, symbolEnd] = span(dash._showAppsIcon.icon.icon);
+    const trash = dash._trashIcon.icon.icon;
+    const [trashStart, trashEnd] = span(trash);
+    const inset = (trashEnd - trashStart) * (vertical ? trashTop : trashLeft) / 128;
     const icons = [[symbolStart + margin, symbolEnd - margin],
-        ...[...appItems().map(i => i.child.icon.icon), dash._trashIcon.icon.icon].map(span)];
+        ...appItems().map(i => span(i.child.icon.icon.get_parent())),
+        [trashStart + inset, trashEnd - inset]];
     const lines = [dash._showAppsHandle, dash._separatorHandle, dash._trashHandle]
         .filter(h => h?.actor.visible).map(h => span(h.line));
     const gaps = lines.map(([start, end]) => {
@@ -650,6 +704,27 @@ function checkDividersCentered(when) {
     check(`${when}: dividers centered between their icons, all as far from them`,
         gaps.length >= 2 && gaps.flat().every(gap => gap === expected),
         `divider gaps=${gaps.map(g => g.join('|')).join(', ')} iconSize=${dash.iconSize}`);
+}
+
+/** An alternate Trash icon has different transparent margins on both axes. */
+async function testTrashArtwork(side) {
+    const icon = ourDash()._trashIcon.icon.icon;
+    const original = icon.gicon;
+    const previousScale = icon.scale_y;
+    const path = `${GLib.get_user_cache_dir()}/basedock-alternate-trash.svg`;
+    GLib.file_set_contents(path, '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128">' +
+        '<rect x="8" y="16" width="112" height="96"/></svg>');
+    try {
+        icon.gicon = new Gio.FileIcon({file: Gio.File.new_for_path(path)});
+        const target = icon.height * 0.85;
+        check(`${side}: alternate Trash artwork also fills 85% of its slot`,
+            await waitFor(() => Math.abs(icon.get_transformed_extents().size.height * 96 / 128 - target) < 0.5,
+                2000));
+        checkDividersCentered(`${side}: alternate Trash`, 8, 16);
+    } finally {
+        icon.gicon = original;
+        await waitFor(() => icon.scale_y === previousScale, 2000);
+    }
 }
 
 /**
@@ -686,7 +761,7 @@ function checkCorners() {
 }
 
 /**
- * Check the reference spacing of 16px between drawn icons and 15px from the
+ * Check the reference spacing of 16px between icon slots and 15px from the
  * background's inner edge.
  */
 function checkIconSpacing() {
@@ -698,7 +773,7 @@ function checkIconSpacing() {
     // Neighbors in the apps box, not across the divider between favorites
     // and other running apps.
     const children = dash._box.get_children();
-    const icons = appItems().map(i => box(i.child.icon.icon));
+    const icons = appItems().map(i => box(i.child.icon.icon.get_parent()));
     const gaps = appItems().slice(1)
         .map((item, i) => [item, i])
         .filter(([item, i]) => children.indexOf(item) === children.indexOf(appItems()[i]) + 1)
@@ -1124,6 +1199,15 @@ async function testTrash() {
     const tmp = GLib.getenv('BASEDOCK_TMP');
     if (!tmp || data !== `${tmp}/data`)
         throw new Error('Trash fixture requires the headless runner’s data directory');
+
+    const highlight = trash.icon.get_effect('basedock-highlight');
+    await hover(trash.icon);
+    const node = trash.icon.get_theme_node();
+    check('Hovering Trash brightens the icon without a tile background',
+        trash.button.hover && highlight.get_enabled() && highlight.get_brightness()[0] > 0 &&
+        node.get_background_color().alpha === 0 && node.get_background_gradient()[0] === St.GradientType.NONE);
+    await hover(dash._trashHandle.actor);
+    check('Leaving Trash restores its normal brightness', !highlight.get_enabled());
 
     const iconName = () => trash.icon.icon?.gicon?.get_names?.()[0];
     const aggregate = Gio.File.new_for_uri('trash:///');
@@ -2114,7 +2198,7 @@ async function checkSideLayout(side) {
 
     // As at the bottom (checkIconSpacing), turned: 16px apart down the
     // column, 15px inside the background across it, on both sides.
-    const icons = appItems().map(i => i.child.icon.icon.get_transformed_extents());
+    const icons = appItems().map(i => i.child.icon.icon.get_parent().get_transformed_extents());
     const children = dash._box.get_children();
     const gaps = appItems().slice(1)
         .map((item, i) => [item, i])
@@ -2127,8 +2211,10 @@ async function checkSideLayout(side) {
         gaps.length > 0 && gaps.every(g => g === 16) && insetLeft === 15 && insetRight === 15,
         `gaps=${gaps} insets=${insetLeft},${insetRight}`);
 
+    checkAppArtwork(side);
     checkDividersCentered(side);
     checkBlurOverBackground(side);
+    await testTrashArtwork(side);
 
     const handle = dash._showAppsHandle;
     check(`${side}: the dividers are 1px lines across the column, as wide as the icons`,
@@ -2812,10 +2898,13 @@ async function main() {
     await settle();
     checkDock('unmaximized', 'shown');
     checkShowAppsSlot();
+    checkAppArtwork('default size');
     checkDividersCentered('default size');
     checkBlurOverBackground('default size');
     checkCorners();
     checkIconSpacing();
+    await testTrashArtwork('bottom');
+    await testArtworkReload();
     await testKeyboardMenu();
     await testDockMenu();
     await testTrash();

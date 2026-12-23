@@ -17,7 +17,7 @@
  * - R = 10px tile radius. B = 16px background radius, smaller than R + P to
  *   keep the background corners less rounded.
  * - S = 5px item margin on each side along the dock. Tiles sit 2S apart and
- *   drawn icons sit 2T + 2S apart. Use P - S as end padding so the outer item
+ *   icon slots sit 2T + 2S apart. Use P - S as end padding so the outer item
  *   margins bring it back to P.
  *
  * E = 8px is the fixed gap to the screen edge. Keep the screen-edge item
@@ -26,11 +26,11 @@
  * The side rules move E to the left or right edge and the code swaps lengths
  * along and across the dock.
  *
- * Show Apps fills one tile footprint with its symbol and padding. At the
- * reference size, dividers have 4px of grab padding on each side and an extra
- * 7px toward app and Trash icons to match the symbol's transparent margin. The
- * divider after Show Apps is adjusted to center its line between the drawn
- * icons. The running indicator sits 4px from the tile toward the screen edge.
+ * At the reference size each divider has 11px of grab padding per side.
+ * _styleEndDividers() accounts for the transparent margins in Show Apps
+ * and Trash so both sit 19px from their divider. The grid dots span 28px.
+ * Apps and Trash target 85% of the slot height, subject to the slot bounds.
+ * The running indicator sits 4px from the tile toward the screen edge.
  * At the reference size, the 6px dot extends into a 15px-long bar of
  * the same thickness when the app is active. Both scale continuously
  * down to half those dimensions at the smallest icon size.
@@ -140,17 +140,13 @@
 }
 
 /*
- * App and Trash tiles start transparent. _applyGeometry() sets tile padding
+ * App tiles start transparent. _applyGeometry() sets tile padding
  * and radius, and src/iconGrow.ts extends each icon into that padding.
  */
-#dash.basedock .dash-item-container .overview-tile .overview-icon,
-#dash.basedock .dash-item-container .basedock-trash .overview-icon {
+#dash.basedock .dash-item-container .overview-tile .overview-icon {
     border-width: 0;
     background-color: transparent;
-}
-
-/* Apply hover changes in one frame as the pointer crosses into a preview. */
-#dash.basedock .dash-item-container .overview-tile .overview-icon {
+    /* Apply hover changes in one frame as the pointer crosses into a preview. */
     transition-duration: 0ms;
 }
 
@@ -168,24 +164,17 @@
 
 #dash.basedock .dash-item-container .overview-tile:hover .overview-icon,
 #dash.basedock .dash-item-container .overview-tile:focus .overview-icon,
-#dash.basedock .dash-item-container .overview-tile:active .overview-icon,
-#dash.basedock .dash-item-container .basedock-trash:hover .overview-icon,
-#dash.basedock .dash-item-container .basedock-trash:focus .overview-icon,
-#dash.basedock .dash-item-container .basedock-trash:active .overview-icon {
+#dash.basedock .dash-item-container .overview-tile:active .overview-icon {
     background-gradient-direction: vertical;
     background-gradient-start: rgba(255, 255, 255, 0.36);
     background-gradient-end: rgba(255, 255, 255, 0.24);
 }
 
-/*
- * Give Show Apps the same footprint as an app tile. At the default size,
- * showAppsPadding() gives the 42px symbol 9px of padding on each side. The SVG
- * dots span 28px, and _styleShowAppsDivider() uses that visible width to
- * center the next divider.
- *
- * Clear stock button backgrounds and shadows in each state so feedback comes
- * from the symbol's color.
- */
+/* Show Apps and Trash brighten the icon itself on interaction. */
+#dash.basedock .dash-item-container .basedock-trash .overview-icon,
+#dash.basedock .dash-item-container .basedock-trash:hover .overview-icon,
+#dash.basedock .dash-item-container .basedock-trash:focus .overview-icon,
+#dash.basedock .dash-item-container .basedock-trash:active .overview-icon,
 #dash.basedock .dash-item-container .show-apps .overview-icon,
 #dash.basedock .dash-item-container .show-apps:hover .overview-icon,
 #dash.basedock .dash-item-container .show-apps:focus .overview-icon,

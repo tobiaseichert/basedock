@@ -18,10 +18,10 @@ import type {BaseIcon} from 'resource:///org/gnome/shell/ui/iconGrid.js';
 
 import {
     appSlotLength, DEFAULT_ICON_SIZE, dockGrowthCap, fitDock, geometryAt, MAX_ICON_SIZE,
-    MIN_ICON_SIZE, showAppsDividerShift, showAppsPadding, showAppsSymbolMargin,
+    MIN_ICON_SIZE, showAppsDividerShift, showAppsPadding, showAppsSymbolMargin, trashInset,
     type DockMeasurements, type Geometry,
 } from './geometry.js';
-import {followIconGrow, iconGrowOf, resizeIcon, setUpGrowingIcon} from './iconGrow.js';
+import {fitArtwork, followIconGrow, resizeIcon, setUpGrowingIcon, type ArtworkInsets} from './iconGrow.js';
 import {AppNotifications, NotificationDot} from './notificationDot.js';
 import {ResizeDrag, ResizeHandle, type ResizeTarget} from './resize.js';
 import {isVertical, orientationOf, stSide, type DockSide} from './side.js';
@@ -29,6 +29,10 @@ import {ChildSlider} from './slide.js';
 import {TrashIcon} from './trash.js';
 import {focusedTaskbarWindow, taskbarWindows, WindowIndicator} from './windowIndicator.js';
 import {WindowPreviews} from './windowPreviews.js';
+
+// A position change rebuilds the dash with the same settings object. Reuse
+// the last Trash measurement for the first frame while the texture reloads.
+const trashInsets = new WeakMap<Gio.Settings, ArtworkInsets>();
 
 // Use the stock dash's DASH_ANIMATION_TIME for item slides and drop
 // animations.
@@ -175,6 +179,7 @@ export const BasedockDash = GObject.registerClass({
     declare _trashHandle: ResizeHandle;
     /** The stock separator between favorites and other running apps, as a handle. */
     declare _separatorHandle: ResizeHandle | null;
+    declare _iconTheme: St.IconTheme;
     declare _showAppsGicon: Gio.Icon;
     declare _preferredIconSize: number;
     declare _settings: Gio.Settings | null;
@@ -233,6 +238,7 @@ export const BasedockDash = GObject.registerClass({
         this._autoSized = () => {};
         this._drag = null;
         this._separatorHandle = null;
+        this._iconTheme = new St.IconTheme();
         this._showAppsGicon = showAppsGicon ??
             new Gio.ThemedIcon({name: 'view-app-grid-symbolic'});
         super._init();
@@ -423,7 +429,7 @@ export const BasedockDash = GObject.registerClass({
         this._showAppsIcon.icon.style = `padding: ${showAppsPadding(this.iconSize)}px;`;
         for (const handle of [this._showAppsHandle, this._trashHandle, this._separatorHandle])
             this._styleHandle(handle, g);
-        this._styleShowAppsDivider(g);
+        this._styleEndDividers(g);
         this._styleTile(this._trashIcon.button, this._trashIcon.icon, g);
         for (const appIcon of this._appIcons())
             this._styleAppIcon(appIcon, g);
@@ -446,7 +452,8 @@ export const BasedockDash = GObject.registerClass({
      * because it would add an extra gap. Show Apps precedes the divider,
      * including in right-to-left rows.
      */
-    _styleShowAppsDivider(g: Geometry) {
+    _styleEndDividers(g: Geometry) {
+        const padding = this.#handlePadding(g);
         const shift = showAppsDividerShift(this.iconSize, g);
         let [before, after] = ['left', 'right'];
         if (this._vertical)
@@ -454,16 +461,29 @@ export const BasedockDash = GObject.registerClass({
         else if (this.get_text_direction() === Clutter.TextDirection.RTL)
             [before, after] = ['right', 'left'];
         this._showAppsHandle.actor.style =
-            `padding: ${this.#acrossAlong(0, this.#handlePadding(g))}; ` +
+            `padding: ${this.#acrossAlong(0, padding)}; ` +
             `padding-${before}: ${g.handlePadding - Math.max(0, shift)}px;`;
+        // The Trash artwork also has a transparent inset facing its divider.
+        this._trashHandle.actor.style =
+            `padding: ${this.#acrossAlong(0, padding)}; ` +
+            `padding-${after}: ${padding - trashInset(this.iconSize, g, this.#trashInsetFraction())}px;`;
         this._showAppsIcon.child.style =
             `margin-${before}: 0; margin-${after}: ${Math.max(0, -shift)}px;`;
     }
 
+    #trashInsetFraction(): number {
+        const insets = this._settings && trashInsets.get(this._settings);
+        if (!insets)
+            return 0;
+        if (this._vertical)
+            return insets.top;
+        return this.get_text_direction() === Clutter.TextDirection.RTL ? insets.right : insets.left;
+    }
+
     /**
      * Add the Show Apps symbol's transparent margin to the divider's grab
-     * padding on app and Trash sides. This gives dividers the same visual
-     * separation from the drawn icons.
+     * padding facing app slots. _styleEndDividers() accounts for each
+     * end icon separately.
      */
     #handlePadding(g: Geometry): number {
         return g.handlePadding + showAppsSymbolMargin(this.iconSize, g);
@@ -568,7 +588,18 @@ export const BasedockDash = GObject.registerClass({
         const container = this._dashContainer;
         this._trashHandle = new ResizeHandle(this, this._side);
         this._trashHandle.setLength(this.iconSize);
-        this._trashIcon = new TrashIcon();
+        this._trashIcon = new TrashIcon(icon => {
+            fitArtwork(icon, this._iconTheme, insets => {
+                if (!this._settings)
+                    return;
+                const previous = this.#trashInsetFraction();
+                trashInsets.set(this._settings, insets);
+                if (previous !== this.#trashInsetFraction()) {
+                    this._styleEndDividers(geometryAt(this.iconSize));
+                    this._adjustIconSize();
+                }
+            });
+        });
         this._trashIcon.setMenuSide(stSide(this._side));
         this._turnItem(this._trashIcon);
         container.add_child(this._trashHandle.actor);
@@ -669,7 +700,7 @@ export const BasedockDash = GObject.registerClass({
         // first created (AppIcon.popupMenu, appDisplay.js).
         (appIcon as unknown as {_popupMenuSide: St.Side})._popupMenuSide = stSide(this._side);
         // Icons grow into their tile's padding (src/geometry.ts).
-        followIconGrow(appIcon.icon, size => geometryAt(size).iconGrow);
+        followIconGrow(appIcon.icon, size => geometryAt(size).iconGrow, this._iconTheme);
         this.#dragWithTile(appIcon);
         // DashItemContainer normally shows a tooltip on hover (dash.js).
         // The preview takes its place when the app has a taskbar window.
@@ -1090,11 +1121,15 @@ export const BasedockDash = GObject.registerClass({
     #dragWithTile(appIcon: AppIcon) {
         appIcon.getDragActor = () => {
             const g = geometryAt(this.iconSize);
+            const child = appIcon.app.create_icon_texture(this.iconSize + g.iconGrow);
+            child.set_pivot_point(0.5, 0.5);
+            const scale = appIcon.icon.icon?.scale_y ?? 1;
+            child.set_scale(scale, scale);
             return new St.Bin({
                 style_class: this.has_style_class_name('basedock-light')
                     ? 'basedock-drag-tile basedock-light' : 'basedock-drag-tile',
                 style: `padding: ${g.tilePadding}px; border-radius: ${g.tileRadius}px;`,
-                child: appIcon.app.create_icon_texture(this.iconSize + iconGrowOf(appIcon.icon)),
+                child,
             });
         };
         // Typed as returning the St.Icon; dnd.js only needs an actor to
@@ -1381,6 +1416,7 @@ export const BasedockDash = GObject.registerClass({
             ? [[St.Side.TOP, St.Side.BOTTOM], [St.Side.LEFT, St.Side.RIGHT]]
             : [[St.Side.LEFT, St.Side.RIGHT], [St.Side.TOP, St.Side.BOTTOM]];
         return {
+            trashInsetFraction: this.#trashInsetFraction(),
             alongBorder: borders(along),
             acrossBorder: borders(across),
             alongPadding: logical(vertical ? node.get_vertical_padding() : node.get_horizontal_padding()),
