@@ -1,6 +1,6 @@
 {
   "name": "basedock",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A drop-in replacement for GNOME's dash, with small improvements to its look, style and placement.",
   "scripts": {
     "build": "bash -c 'source scripts/lib/common.sh && basedock_build'",
